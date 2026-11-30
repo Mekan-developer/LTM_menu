@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\DeliveryStatus;
 use App\Enums\OrderChannel;
+use App\Enums\OrderEventType;
 use App\Enums\OrderItemStatus;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentMethod;
@@ -37,6 +38,7 @@ class CashierService
         private readonly DeliveryRepository $deliveries,
         private readonly StockService $stock,
         private readonly BonusService $bonuses,
+        private readonly OrderHistory $history,
     ) {}
 
     /**
@@ -64,6 +66,7 @@ class CashierService
 
             $payment = $this->settle($order, $data, $cashier);
             $delivery->forceFill(['status' => DeliveryStatus::Issued->value, 'finished_at' => now()])->save();
+            $this->history->record($order, OrderEventType::DeliveryStatus, ['status' => DeliveryStatus::Issued->value], $cashier);
             // Самовывоз выдан — с экрана кухни «Ждут выдачи» заказ уходит.
             $order->items()->where('status', OrderItemStatus::Ready->value)
                 ->update(['status' => OrderItemStatus::Served->value, 'served_at' => now()]);
@@ -153,6 +156,8 @@ class CashierService
                 'paid_at' => now(),
                 'closed_at' => now(),
             ])->save();
+            // Счёт закрыт — невыполненные просьбы гостя больше не нужны.
+            $order->openCalls()->update(['resolved_at' => now(), 'resolved_by' => $cashier->id]);
 
             // Продукты списываются со склада по составу блюд (ТЗ 2.3).
             $this->stock->consumeOrder($order, $cashier);
@@ -163,6 +168,10 @@ class CashierService
                 }
                 $payment->forceFill(['bonus_accrued' => $this->bonuses->accrue($guest, $order, $payment, $cashier)])->save();
             }
+
+            $this->history->record($order, OrderEventType::Paid, array_filter([
+                'method' => $method->value, 'total' => $money, 'bonus' => $bonus, 'discount' => $percent,
+            ]), $cashier);
 
             // Одноразовая ссылка на отзыв (ТЗ 2.9).
             $this->reviews->createForOrder($order);
@@ -205,26 +214,36 @@ class CashierService
             throw ValidationException::withMessages(['payment' => __('crm.cashier.already_cancelled')]);
         }
 
-        DB::transaction(function () use ($payment, $reason, $user) {
-            $payment->forceFill([
-                'cancelled_at' => now(),
-                'cancelled_by' => $user->id,
-                'cancel_reason' => $reason,
-            ])->save();
-
-            $payment->order()->update(['status' => OrderStatus::Refunded->value]);
-            // Списанное по счёту возвращается на склад; испорченное — ручным списанием.
-            $this->stock->restoreOrder($payment->order, $user);
-            // Начисленные бонусы снимаются, списанные — возвращаются гостю (ТЗ 2.8).
-            $this->bonuses->reversePayment($payment, $user);
-
-            $this->logger->log(ActionLogger::PAYMENT_CANCELLED, $payment, [
-                'order_id' => $payment->order_id, 'total' => $payment->total, 'reason' => $reason,
-            ], $user);
-        });
+        DB::transaction(fn () => $this->reverse($payment, $reason, $user));
 
         $this->realtime->send(new CashierQueueChanged($payment->order_id));
         $this->realtime->hallOf($payment->order);
+    }
+
+    /**
+     * Откатить оплату: деньги и чаевые перестают считаться, склад и бонусы возвращаются.
+     * Права проверяет вызывающий (касса, удаление или возврат заказа в работу) — внутри его транзакции.
+     */
+    public function reverse(Payment $payment, string $reason, User $user): void
+    {
+        $payment->forceFill([
+            'cancelled_at' => now(),
+            'cancelled_by' => $user->id,
+            'cancel_reason' => $reason,
+        ])->save();
+
+        $order = $payment->order()->firstOrFail();
+        $order->forceFill(['status' => OrderStatus::Refunded->value])->save();
+        $payment->setRelation('order', $order);
+        // Списанное по счёту возвращается на склад; испорченное — ручным списанием.
+        $this->stock->restoreOrder($order, $user);
+        // Начисленные бонусы снимаются, списанные — возвращаются гостю (ТЗ 2.8).
+        $this->bonuses->reversePayment($payment, $user);
+
+        $this->logger->log(ActionLogger::PAYMENT_CANCELLED, $payment, [
+            'order_id' => $payment->order_id, 'total' => $payment->total, 'reason' => $reason,
+        ], $user);
+        $this->history->record($order, OrderEventType::PaymentCancelled, ['total' => $payment->total, 'reason' => $reason], $user);
     }
 
     /**

@@ -3,6 +3,8 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { Head } from '@inertiajs/vue3';
 import axios from 'axios';
 import LangSwitch from '@/Components/LangSwitch.vue';
+import OrderEditor from '@/Components/Guest/OrderEditor.vue';
+import CallWaiter from '@/Components/Guest/CallWaiter.vue';
 import { useI18n } from '@/i18n';
 import { money } from '@/utils/format';
 
@@ -63,7 +65,7 @@ const stage = computed(() => {
 const cancelled = computed(() =>
     isDelivery.value
         ? state.value.delivery_status === 'cancelled'
-        : state.value.status === 'cancelled',
+        : state.value.status === 'cancelled' || !state.value.items.length,
 );
 const stepLabel = (s) =>
     isDelivery.value ? t(`guest.d_step_${s}`) : t(`guest.step_${s}`);
@@ -98,6 +100,29 @@ const rows = computed(() => {
     }
     return [...map.values()];
 });
+
+/*
+ * Изменение заказа: пока официант не принял отправку, гость меняет её сам,
+ * дальше — только через официанта.
+ */
+const editing = ref(null);
+const editable = computed(() => state.value.editable ?? []);
+const editingLocked = computed(
+    () => !editable.value.some((b) => b.batch === editing.value?.batch),
+);
+const askWaiter = computed(
+    () =>
+        !isDelivery.value &&
+        !editable.value.length &&
+        ['open', 'bill_requested'].includes(state.value.status) &&
+        state.value.items.some((i) => i.status !== 'pending'),
+);
+const summary = (batch) =>
+    batch.items.map((i) => `${i.quantity} × ${loc(i, 'name')}`).join(', ');
+function saved(data) {
+    state.value = data;
+    editing.value = null;
+}
 
 const statusClass = (s) =>
     ({
@@ -285,6 +310,30 @@ const back = () =>
                 </div>
             </section>
 
+            <button
+                v-for="b in editable"
+                :key="b.batch"
+                type="button"
+                class="dish-card flex items-center gap-4 rounded-2xl bg-g-card px-5 py-4 text-left transition active:scale-[0.99]"
+                @click="editing = b"
+            >
+                <span class="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span class="text-[17px] font-semibold text-g-accent">{{
+                        t('guest.edit_order')
+                    }}</span>
+                    <span class="text-[15px] text-g-muted">{{
+                        editable.length > 1 ? summary(b) : t('guest.edit_hint')
+                    }}</span>
+                </span>
+                <span class="text-xl text-g-accent" aria-hidden="true">→</span>
+            </button>
+            <p
+                v-if="askWaiter"
+                class="px-1 text-center text-[15px] text-g-muted"
+            >
+                {{ t('guest.edit_ask_waiter') }}
+            </p>
+
             <!-- После оплаты — приглашение оценить (ТЗ 2.9) -->
             <a
                 v-if="state.review_url"
@@ -320,6 +369,14 @@ const back = () =>
                 {{ t('review.thanks') }}
             </p>
 
+            <CallWaiter
+                v-if="state.can_call"
+                :token="token"
+                :calls="state.calls"
+                :bill-requested="state.status === 'bill_requested'"
+                @sent="poll"
+            />
+
             <button
                 type="button"
                 class="mt-1 h-14 rounded-xl border-[1.5px] border-g-ink bg-g-card text-[17px] font-semibold shadow-[0_1px_2px_rgb(33_28_23/0.06)] transition active:scale-[0.98] active:bg-g-bg"
@@ -328,6 +385,17 @@ const back = () =>
                 {{ t('guest.order_more') }}
             </button>
         </main>
+
+        <OrderEditor
+            v-if="editing"
+            :key="editing.batch"
+            :token="token"
+            :batch="editing"
+            :locked="editingLocked"
+            @close="editing = null"
+            @saved="saved"
+            @stale="poll"
+        />
     </div>
 </template>
 

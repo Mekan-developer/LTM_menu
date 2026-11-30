@@ -27,6 +27,7 @@ class OrderItemResource extends JsonResource
             'sent_at' => $this->sent_at?->toIso8601String(),
             'ready_at' => $this->ready_at?->toIso8601String(),
             'removed_reason' => $this->removed_reason,
+            'guest_edited' => $this->guest_edited_at !== null,
         ];
     }
 }

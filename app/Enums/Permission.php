@@ -19,6 +19,7 @@ enum Permission: string
     case ExportGuests = 'export_guests';
     case Delivery = 'delivery';
     case Orders = 'orders'; // все заказы за период — мониторинг
+    case DeleteOrders = 'delete_orders'; // удаление заказов в корзину и восстановление
     case Costing = 'costing'; // продукты, состав блюд, себестоимость и наценка (ТЗ 2.3)
     case Stock = 'stock'; // остатки: приход, списание, инвентаризация, «Нужно закупить» (ТЗ 2.3)
     case Shifts = 'shifts'; // график смен всех сотрудников, исправление отметок (ТЗ 2.12)

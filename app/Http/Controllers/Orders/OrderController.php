@@ -5,13 +5,18 @@ namespace App\Http\Controllers\Orders;
 use App\Enums\Permission;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Orders\OrderListRequest;
+use App\Http\Requests\Orders\OrderReasonRequest;
 use App\Models\ActionLog;
 use App\Models\Order;
+use App\Models\OrderEvent;
 use App\Models\OrderItem;
 use App\Models\Payment;
 use App\Models\Tip;
 use App\Repositories\OrderMonitorRepository;
+use App\Services\OrderLifecycleService;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -20,7 +25,10 @@ class OrderController extends Controller
 {
     private const MAX_DAYS = 92;
 
-    public function __construct(private readonly OrderMonitorRepository $orders) {}
+    public function __construct(
+        private readonly OrderMonitorRepository $orders,
+        private readonly OrderLifecycleService $lifecycle,
+    ) {}
 
     public function index(OrderListRequest $request): Response
     {
@@ -29,13 +37,25 @@ class OrderController extends Controller
         // Телефоны гостей — только с правом «Гости», как в отчётах.
         $canGuests = $request->user()->hasPermission(Permission::Guests);
         $show = $request->filled('show') ? (int) $request->validated('show') : null;
+        $user = $request->user();
+        $canDelete = $user->hasPermission(Permission::DeleteOrders);
+        // Корзина — только тем, кто может удалять; остальным параметр ничего не даёт.
+        $trash = $canDelete && $request->boolean('trash');
 
         return Inertia::render('Orders/Index', [
             'period' => ['from' => $from->toDateString(), 'to' => $to->toDateString()],
             'filters' => $filters,
+            'trash' => $trash,
+            'trashCount' => fn () => $canDelete ? $this->orders->trashCount() : 0,
+            'abilities' => [
+                'delete' => $canDelete,
+                'reopen' => $user->hasPermission(Permission::CancelPayment),
+                'purge' => $user->isOwner(),
+            ],
+            'trashDays' => (int) config('restaurant.trash_days'),
             'summary' => fn () => $this->orders->summary($from, $to, $filters),
-            'orders' => function () use ($from, $to, $filters, $canGuests) {
-                $page = $this->orders->list($from, $to, $filters);
+            'orders' => function () use ($from, $to, $filters, $canGuests, $trash) {
+                $page = $trash ? $this->orders->trash($filters) : $this->orders->list($from, $to, $filters);
 
                 return [
                     'data' => collect($page->items())->map(fn (Order $o) => $this->row($o, $canGuests))->values(),
@@ -46,8 +66,39 @@ class OrderController extends Controller
             },
             'waiters' => fn () => $this->orders->waiters($from, $to),
             // Карточка заказа в боковой панели: ?show=ID
-            'detail' => fn () => $show !== null ? $this->detail($show, $canGuests) : null,
+            'detail' => fn () => $show !== null ? $this->detail($show, $canGuests, $canDelete) : null,
         ]);
+    }
+
+    /** Удалить в корзину: оплата отменяется, бонусы и склад возвращаются. */
+    public function destroy(OrderReasonRequest $request, Order $order): RedirectResponse
+    {
+        $this->lifecycle->delete($order, $request->string('reason')->value(), $request->user());
+
+        return back()->with('success', __('crm.orders.deleted'));
+    }
+
+    /** Завершённый заказ — снова в работу. */
+    public function reopen(OrderReasonRequest $request, Order $order): RedirectResponse
+    {
+        $this->lifecycle->reopen($order, $request->string('reason')->value(), $request->user());
+
+        return back()->with('success', __('crm.orders.reopened'));
+    }
+
+    public function restore(Request $request, Order $order): RedirectResponse
+    {
+        $this->lifecycle->restore($order, $request->user());
+
+        return back()->with('success', __('crm.orders.restored'));
+    }
+
+    /** Окончательно удалить из корзины — только владелец. */
+    public function purge(Request $request, Order $order): RedirectResponse
+    {
+        $this->lifecycle->purge($order, $request->user());
+
+        return back()->with('success', __('crm.orders.purged'));
     }
 
     /** @return array{0: CarbonImmutable, 1: CarbonImmutable} */
@@ -85,13 +136,19 @@ class OrderController extends Controller
             'items_qty' => (int) ($o->getAttribute('items_qty') ?? 0),
             'total' => $o->total,
             'method' => $o->activePayment?->method->value,
+            'deleted' => $o->trashed() ? [
+                'at' => $o->deleted_at?->toIso8601String(),
+                'by' => $o->deletedBy?->name,
+                'reason' => $o->delete_reason,
+                'purge_at' => $o->deleted_at?->copy()->addDays((int) config('restaurant.trash_days'))->toIso8601String(),
+            ] : null,
         ];
     }
 
     /** @return array<string, mixed>|null */
-    private function detail(int $id, bool $canGuests): ?array
+    private function detail(int $id, bool $canGuests, bool $withTrashed): ?array
     {
-        $o = $this->orders->detail($id);
+        $o = $this->orders->detail($id, $withTrashed);
 
         if ($o === null) {
             return null;
@@ -148,6 +205,14 @@ class OrderController extends Controller
                 'cancelled_at' => $o->delivery->cancelled_at?->toIso8601String(),
                 'cancel_reason' => $o->delivery->cancel_reason,
             ] : null,
+            'events' => $o->events->map(fn (OrderEvent $e) => [
+                'id' => $e->id,
+                'type' => $e->type->value,
+                'user' => $e->user?->name,
+                'by_guest' => $e->by_guest,
+                'payload' => $e->payload,
+                'created_at' => $e->created_at->toIso8601String(),
+            ])->values(),
             'logs' => $this->orders->logs($o)->map(fn (ActionLog $l) => [
                 'id' => $l->id,
                 'action' => $l->action,

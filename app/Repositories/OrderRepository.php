@@ -25,6 +25,37 @@ class OrderRepository
             ->first();
     }
 
+    /** Активный заказ стола, в котором есть позиции, заказанные с этого телефона. */
+    public function activeForTableByGuest(DiningTable $table, string $guestKey): ?Order
+    {
+        return Order::query()
+            ->where('dining_table_id', $table->id)
+            ->whereIn('status', OrderStatus::activeValues())
+            ->whereHas('items', fn (Builder $q) => $q->where('guest_key', $guestKey)
+                ->where('status', '!=', OrderItemStatus::Removed->value))
+            ->first();
+    }
+
+    /**
+     * Позиции этого телефона, которые официант ещё не принял, — их гость может менять.
+     *
+     * @return Collection<int, OrderItem>
+     */
+    public function pendingOfGuest(Order $order, string $guestKey): Collection
+    {
+        return $order->items()
+            ->where('guest_key', $guestKey)
+            ->where('status', OrderItemStatus::Pending->value)
+            ->orderBy('batch')->orderBy('id')
+            ->get();
+    }
+
+    /** Блокирует строку заказа до конца транзакции: гость и официант меняют позиции по очереди. */
+    public function lock(Order $order): Order
+    {
+        return Order::query()->lockForUpdate()->findOrFail($order->id);
+    }
+
     /** @return list<int> */
     public function activeTableIds(): array
     {
@@ -51,7 +82,7 @@ class OrderRepository
             ->when(! $seeAll, fn (Builder $q) => $q->where(fn (Builder $w) => $w
                 ->where('waiter_id', $waiter->id)
                 ->orWhereNull('waiter_id')))
-            ->with(['table', 'waiter:id,name', 'items' => fn ($q) => $q->where('status', '!=', OrderItemStatus::Removed->value)])
+            ->with(['table', 'waiter:id,name', 'openCalls', 'items' => fn ($q) => $q->where('status', '!=', OrderItemStatus::Removed->value)])
             ->orderBy('opened_at')
             ->get();
     }
@@ -79,7 +110,7 @@ class OrderRepository
     public function loadForScreen(Order $order): Order
     {
         return $order->load([
-            'table', 'waiter:id,name', 'activePayment', 'delivery', 'guest:id,name,phone,bonus_balance',
+            'table', 'waiter:id,name', 'activePayment', 'delivery', 'guest:id,name,phone,bonus_balance', 'openCalls',
             'items' => fn ($q) => $q->orderBy('batch')->orderBy('id'),
         ]);
     }
@@ -100,6 +131,30 @@ class OrderRepository
     }
 
     /**
+     * Уже приготовленные позиции заказов, у которых ещё что-то в работе.
+     *
+     * @param  list<int>  $orderIds
+     * @return Collection<int, OrderItem>
+     */
+    public function kitchenDone(Station $station, array $orderIds): Collection
+    {
+        return OrderItem::query()
+            ->where('station', $station->value)
+            ->whereIn('order_id', $orderIds)
+            ->whereIn('status', [OrderItemStatus::Ready->value, OrderItemStatus::Served->value])
+            ->get();
+    }
+
+    /** false — позиция уже не в работе (готова или удалена): двойное нажатие ничего не меняет. */
+    public function markItemReady(OrderItem $item): bool
+    {
+        return OrderItem::query()
+            ->whereKey($item->id)
+            ->where('status', OrderItemStatus::Sent->value)
+            ->update(['status' => OrderItemStatus::Ready->value, 'ready_at' => now()]) > 0;
+    }
+
+    /**
      * Готово, но ещё не подано — нижняя строка экрана кухни.
      *
      * @return Collection<int, OrderItem>
@@ -116,12 +171,11 @@ class OrderRepository
     }
 
     /** @return Collection<int, OrderItem> */
-    public function itemsOfBatch(Order $order, int $batch, OrderItemStatus $status, ?Station $station = null): Collection
+    public function itemsOfBatch(Order $order, int $batch, OrderItemStatus $status): Collection
     {
         return $order->items()
             ->where('batch', $batch)
             ->where('status', $status->value)
-            ->when($station, fn ($q) => $q->where('station', $station->value))
             ->get();
     }
 }

@@ -68,7 +68,7 @@ it('кухня отмечает «Готово»', function () {
     $item = openOrderWithSentItem(staff(SystemRole::Waiter));
 
     $this->actingAs(staff(SystemRole::Cook))
-        ->post(route('kitchen.ready', [$item->order_id, 1]), ['station' => 'kitchen'])
+        ->post(route('kitchen.ready', $item))
         ->assertRedirect();
 
     expect($item->fresh()->status)->toBe(OrderItemStatus::Ready);

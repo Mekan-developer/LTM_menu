@@ -31,7 +31,8 @@ class HallRepository
     {
         return DB::table('dining_tables as t')
             ->leftJoin('orders as o', fn ($j) => $j->on('o.dining_table_id', '=', 't.id')
-                ->whereIn('o.status', OrderStatus::activeValues()))
+                ->whereIn('o.status', OrderStatus::activeValues())
+                ->whereNull('o.deleted_at'))
             ->leftJoin('users as u', 'u.id', '=', 'o.waiter_id')
             ->where('t.hall_id', $hall->id)
             ->where('t.is_active', true)
@@ -102,6 +103,7 @@ class HallRepository
         return array_values(DB::table('orders')
             ->join('dining_tables', 'dining_tables.id', '=', 'orders.dining_table_id')
             ->where('dining_tables.hall_id', $hall->id)
+            ->whereNull('orders.deleted_at')
             ->whereIn('orders.status', OrderStatus::activeValues())
             ->pluck('dining_tables.id')->map(fn ($id) => (int) $id)->unique()->values()->all());
     }

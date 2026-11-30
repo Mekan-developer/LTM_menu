@@ -5,6 +5,8 @@ import AdminLayout from '@/Layouts/AdminLayout.vue';
 import Badge from '@/Components/Badge.vue';
 import Drawer from '@/Components/Drawer.vue';
 import Icon from '@/Components/Icon.vue';
+import OrderActions from '@/Components/Orders/OrderActions.vue';
+import OrderTimeline from '@/Components/Orders/OrderTimeline.vue';
 import Select from '@/Components/Select.vue';
 import TextInput from '@/Components/TextInput.vue';
 import { useI18n } from '@/i18n';
@@ -17,6 +19,10 @@ const props = defineProps({
     orders: { type: Object, required: true },
     waiters: { type: Array, default: () => [] },
     detail: { type: Object, default: null },
+    trash: { type: Boolean, default: false },
+    trashCount: { type: Number, default: 0 },
+    abilities: { type: Object, required: true },
+    trashDays: { type: Number, default: 30 },
 });
 
 const { t, loc } = useI18n();
@@ -58,6 +64,7 @@ function apply(change = {}) {
         status: props.filters.status,
         waiter: props.filters.waiter,
         q: search.value.trim() || null,
+        trash: props.trash ? 1 : null,
         ...change,
     };
     router.get(
@@ -94,6 +101,7 @@ const pageUrl = (n) =>
                 from: props.period.from,
                 to: props.period.to,
                 ...props.filters,
+                trash: props.trash ? 1 : null,
             }).filter(([, v]) => v !== null && v !== ''),
         ),
         page: n,
@@ -103,7 +111,11 @@ const pageUrl = (n) =>
 let poll = null;
 onMounted(() => {
     poll = setInterval(() => {
-        if (includesToday.value && document.visibilityState === 'visible') {
+        if (
+            !props.trash &&
+            includesToday.value &&
+            document.visibilityState === 'visible'
+        ) {
             router.reload({
                 only: ['orders', 'summary'],
                 preserveScroll: true,
@@ -129,6 +141,12 @@ function open(order) {
 const shown = computed(() =>
     props.detail && props.detail.id === openId.value ? props.detail : null,
 );
+
+// --- Корзина: удалённые заказы ------------------------------------------------
+function showTrash(trash) {
+    openId.value = null;
+    apply({ trash: trash ? 1 : null, status: null, waiter: null });
+}
 
 // --- Подписи -----------------------------------------------------------------
 const channels = ['hall', 'delivery', 'pickup'];
@@ -175,6 +193,12 @@ const kpis = computed(() => [
     { key: 'cancelled', value: props.summary.cancelled },
 ]);
 
+// Системные причины удаления переводим, причину сотрудника показываем как есть.
+const removedReason = (reason) =>
+    ['qr_rejected', 'guest_removed'].includes(reason)
+        ? t(`orders.reason_${reason}`)
+        : reason;
+
 const itemTone = (s) =>
     ({ removed: 'danger', pending: 'ochre', draft: 'muted', ready: 'ok' })[s] ??
     'neutral';
@@ -190,16 +214,47 @@ const itemTone = (s) =>
                     {{ t('nav.orders') }}
                 </h1>
                 <span
-                    v-if="includesToday"
+                    v-if="includesToday && !trash"
                     class="flex items-center gap-1.5 text-xs text-ink-3"
                     ><span class="size-2 rounded-full bg-ok" />{{
                         t('orders.live')
                     }}</span
                 >
+                <div
+                    v-if="abilities.delete"
+                    class="ml-auto flex overflow-hidden rounded-md border border-line bg-surface"
+                    role="tablist"
+                >
+                    <button
+                        v-for="tb in [false, true]"
+                        :key="String(tb)"
+                        type="button"
+                        role="tab"
+                        :aria-selected="trash === tb"
+                        class="h-9 border-l border-line px-4 text-sm first:border-l-0"
+                        :class="
+                            trash === tb
+                                ? 'bg-ink text-paper'
+                                : 'hover:bg-surface-2'
+                        "
+                        @click="showTrash(tb)"
+                    >
+                        {{
+                            tb
+                                ? `${t('orders.tab_trash')} (${trashCount})`
+                                : t('orders.tab_list')
+                        }}
+                    </button>
+                </div>
             </div>
+
+            <p v-if="trash" class="text-sm text-ink-2">
+                {{ t('orders.trash_hint', { n: trashDays }) }}
+            </p>
 
             <!-- Период -->
             <div
+                v-if="!trash"
                 class="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface p-3"
             >
                 <button
@@ -245,7 +300,10 @@ const itemTone = (s) =>
             </div>
 
             <!-- Сводка -->
-            <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+            <div
+                v-if="!trash"
+                class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5"
+            >
                 <div
                     v-for="k in kpis"
                     :key="k.key"
@@ -291,7 +349,7 @@ const itemTone = (s) =>
                         }}
                     </button>
                 </div>
-                <div class="w-44">
+                <div v-if="!trash" class="w-44">
                     <Select
                         :model-value="filters.status ?? ''"
                         :aria-label="t('orders.status')"
@@ -303,7 +361,7 @@ const itemTone = (s) =>
                         </option>
                     </Select>
                 </div>
-                <div v-if="waiters.length" class="w-44">
+                <div v-if="waiters.length && !trash" class="w-44">
                     <Select
                         :model-value="filters.waiter ?? ''"
                         :aria-label="t('orders.waiter')"
@@ -353,7 +411,11 @@ const itemTone = (s) =>
                                 {{ t('orders.total') }}
                             </th>
                             <th class="px-4 py-2.5">
-                                {{ t('orders.status') }}
+                                {{
+                                    trash
+                                        ? t('orders.deleted')
+                                        : t('orders.status')
+                                }}
                             </th>
                         </tr>
                     </thead>
@@ -372,7 +434,7 @@ const itemTone = (s) =>
                             </td>
                             <td class="px-4 font-mono text-ink-2">
                                 {{
-                                    oneDay
+                                    oneDay && !trash
                                         ? time(o.opened_at)
                                         : dateTime(o.opened_at)
                                 }}
@@ -416,7 +478,19 @@ const itemTone = (s) =>
                                 </span>
                             </td>
                             <td class="px-4">
-                                <Badge :tone="statusTone(o)">{{
+                                <span
+                                    v-if="o.deleted"
+                                    class="flex flex-col py-1 leading-tight"
+                                >
+                                    <span class="font-mono text-xs"
+                                        >{{ dateTime(o.deleted.at) }} ·
+                                        {{ o.deleted.by ?? '—' }}</span
+                                    >
+                                    <span class="text-xs text-ink-3">{{
+                                        o.deleted.reason
+                                    }}</span>
+                                </span>
+                                <Badge v-else :tone="statusTone(o)">{{
                                     statusLabel(o)
                                 }}</Badge>
                             </td>
@@ -426,7 +500,11 @@ const itemTone = (s) =>
                                 colspan="8"
                                 class="px-4 py-12 text-center text-ink-3"
                             >
-                                {{ t('orders.empty') }}
+                                {{
+                                    trash
+                                        ? t('orders.trash_empty')
+                                        : t('orders.empty')
+                                }}
                             </td>
                         </tr>
                     </tbody>
@@ -493,6 +571,31 @@ const itemTone = (s) =>
                         t(`orders.source_${shown.source}`)
                     }}</span>
                 </div>
+
+                <div
+                    v-if="shown.deleted"
+                    role="status"
+                    class="flex flex-col gap-0.5 rounded-md border border-danger bg-danger-soft px-3 py-2 text-danger"
+                >
+                    <span class="font-semibold"
+                        >{{ t('orders.deleted') }}
+                        {{ dateTime(shown.deleted.at) }} ·
+                        {{ shown.deleted.by ?? '—' }}</span
+                    >
+                    <span>{{ shown.deleted.reason }}</span>
+                    <span class="text-xs">{{
+                        t('orders.purge_at', {
+                            date: dateTime(shown.deleted.purge_at),
+                        })
+                    }}</span>
+                </div>
+                <OrderActions
+                    :key="shown.id"
+                    :order="shown"
+                    :abilities="abilities"
+                    @removed="openId = null"
+                    @changed="open(shown)"
+                />
 
                 <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
                     <template v-if="shown.channel === 'hall'">
@@ -577,7 +680,7 @@ const itemTone = (s) =>
                             <span
                                 v-if="i.status === 'removed'"
                                 class="text-xs text-danger"
-                                >{{ i.removed_reason }} ·
+                                >{{ removedReason(i.removed_reason) }} ·
                                 {{ i.removed_by ?? '—' }}</span
                             >
                             <span
@@ -670,59 +773,7 @@ const itemTone = (s) =>
                     </div>
                 </section>
 
-                <!-- Хронология -->
-                <section class="flex flex-col gap-1.5">
-                    <h3 class="text-xs font-semibold text-ink-2 uppercase">
-                        {{ t('orders.timeline') }}
-                    </h3>
-                    <ol class="flex flex-col gap-1 font-mono text-xs">
-                        <li>
-                            <span class="text-ink-3">{{
-                                dateTime(shown.opened_at)
-                            }}</span>
-                            · {{ t('orders.t_opened') }}
-                        </li>
-                        <template v-if="shown.delivery">
-                            <li
-                                v-for="k in [
-                                    'accepted_at',
-                                    'cooking_at',
-                                    'ready_at',
-                                    'picked_at',
-                                    'finished_at',
-                                    'cancelled_at',
-                                ].filter((k) => shown.delivery[k])"
-                                :key="k"
-                            >
-                                <span class="text-ink-3">{{
-                                    dateTime(shown.delivery[k])
-                                }}</span>
-                                · {{ t(`orders.t_${k}`) }}
-                            </li>
-                        </template>
-                        <li v-if="shown.bill_requested_at">
-                            <span class="text-ink-3">{{
-                                dateTime(shown.bill_requested_at)
-                            }}</span>
-                            · {{ t('orders.t_bill') }}
-                        </li>
-                        <li v-if="shown.paid_at">
-                            <span class="text-ink-3">{{
-                                dateTime(shown.paid_at)
-                            }}</span>
-                            · {{ t('orders.t_paid') }}
-                        </li>
-                        <li v-for="l in shown.logs" :key="l.id">
-                            <span class="text-ink-3">{{
-                                dateTime(l.created_at)
-                            }}</span>
-                            · {{ t(`log.${l.action}`) }}
-                            <span v-if="l.user" class="text-ink-3"
-                                >· {{ l.user }}</span
-                            >
-                        </li>
-                    </ol>
-                </section>
+                <OrderTimeline :order="shown" />
 
                 <p
                     v-if="shown.delivery?.cancel_reason"

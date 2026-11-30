@@ -137,8 +137,8 @@ class StockService
      */
     public function consumeOrder(Order $order, ?User $user = null): void
     {
-        if (StockMovement::query()->where('order_id', $order->id)->where('type', StockMovementType::Sale->value)->exists()) {
-            return;
+        if ($this->outstandingSales($order) !== []) {
+            return; // уже списано и не возвращено
         }
 
         $items = $order->items()
@@ -167,20 +167,39 @@ class StockService
     /** Отмена оплаты: списанное по заказу возвращается на склад по тем же ценам. Испорченное — ручным списанием. */
     public function restoreOrder(Order $order, ?User $user = null): void
     {
-        $sold = StockMovement::query()->with('product')
-            ->where('order_id', $order->id)->where('type', StockMovementType::Sale->value)
-            ->orderBy('product_id')->get();
+        foreach ($this->outstandingSales($order) as ['product' => $product, 'qty' => $qty, 'price' => $price]) {
+            $this->move($product, StockMovementType::SaleReturn, -$qty, $price, $user, orderId: $order->id);
+        }
+    }
 
-        $returned = StockMovement::query()
-            ->where('order_id', $order->id)->where('type', StockMovementType::SaleReturn->value)->exists();
+    /**
+     * Что списано по заказу и ещё не возвращено: продажи минус возвраты по каждому продукту.
+     * Заказ можно оплатить, отменить оплату и оплатить снова — склад каждый раз сходится.
+     *
+     * @return list<array{product: Product, qty: float, price: int}> qty отрицательное, как у продажи
+     */
+    private function outstandingSales(Order $order): array
+    {
+        $movements = StockMovement::query()->with('product')
+            ->where('order_id', $order->id)
+            ->whereIn('type', [StockMovementType::Sale->value, StockMovementType::SaleReturn->value])
+            ->orderBy('product_id')->orderBy('id')
+            ->get();
+        $outstanding = [];
 
-        if ($returned) {
-            return;
+        foreach ($movements->groupBy('product_id') as $ofProduct) {
+            $qty = round((float) $ofProduct->sum('quantity'), 3);
+
+            if (abs($qty) < 0.0005) {
+                continue;
+            }
+
+            /** @var StockMovement $lastSale */
+            $lastSale = $ofProduct->where('type', StockMovementType::Sale)->last();
+            $outstanding[] = ['product' => $lastSale->product, 'qty' => $qty, 'price' => $lastSale->price];
         }
 
-        foreach ($sold as $m) {
-            $this->move($m->product, StockMovementType::SaleReturn, -$m->quantity, $m->price, $user, orderId: $order->id);
-        }
+        return $outstanding;
     }
 
     public function setMinimum(Product $product, float $min): void

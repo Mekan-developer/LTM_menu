@@ -27,10 +27,20 @@ useIdleLogout();
 const canStop = computed(() =>
     page.props.auth.user?.permissions.includes('stop_list'),
 );
-const doneKeys = ref(new Set()); // скрываем карточку сразу после «Готово», не дожидаясь сервера
+// Блюдо отмечается сразу после «Готово», не дожидаясь сервера. Обратно в работу оно не возвращается.
+const doneIds = ref(new Set());
 
+// Карточка уходит с экрана, когда на ней готово всё.
 const tickets = computed(() =>
-    props.board.tickets.filter((tk) => !doneKeys.value.has(tk.key)),
+    props.board.tickets
+        .map((tk) => ({
+            ...tk,
+            items: tk.items.map((i) => ({
+                ...i,
+                done: i.done || doneIds.value.has(i.id),
+            })),
+        }))
+        .filter((tk) => tk.items.some((i) => !i.done)),
 );
 const late = computed(
     () =>
@@ -64,9 +74,6 @@ watch(
             }, 1500);
         }
         knownKeys = new Set(list.map((tk) => tk.key));
-        doneKeys.value = new Set(
-            [...doneKeys.value].filter((k) => knownKeys.has(k)),
-        );
     },
 );
 
@@ -80,18 +87,23 @@ function openStopList() {
     router.reload({ only: ['stopList'], preserveScroll: true });
 }
 
-function ready(ticket) {
-    doneKeys.value = new Set(doneKeys.value).add(ticket.key);
+function ready(item) {
+    doneIds.value = new Set(doneIds.value).add(item.id);
+    const undo = () => {
+        const ids = new Set(doneIds.value);
+        ids.delete(item.id);
+        doneIds.value = ids;
+    };
     router.post(
-        route('kitchen.ready', [ticket.order_id, ticket.batch]),
-        { station: props.station },
+        route('kitchen.ready', item.id),
+        {},
         {
+            // Несколько блюд подряд: новое нажатие не должно отменять предыдущий запрос.
+            async: true,
             preserveScroll: true,
-            onError: () => {
-                const d = new Set(doneKeys.value);
-                d.delete(ticket.key);
-                doneKeys.value = d;
-            },
+            onError: undo,
+            onHttpException: undo,
+            onNetworkError: undo,
         },
     );
 }
@@ -158,7 +170,7 @@ const isDelivery = (x) => Boolean(x.channel) && x.channel !== 'hall';
         </header>
 
         <main
-            class="grid flex-1 auto-rows-min grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-4 p-5"
+            class="grid flex-1 auto-rows-min grid-cols-[repeat(auto-fill,minmax(400px,1fr))] gap-4 p-5"
         >
             <article
                 v-for="ticket in tickets"
@@ -202,32 +214,47 @@ const isDelivery = (x) => Boolean(x.channel) && x.channel !== 'hall';
                     <li
                         v-for="item in ticket.items"
                         :key="item.id"
-                        class="flex flex-col gap-1"
+                        class="flex items-center gap-3 border-b border-k-line pb-2 last:border-b-0 last:pb-0"
                     >
-                        <div class="flex items-baseline gap-3">
+                        <div
+                            class="flex min-w-0 flex-1 flex-col gap-1"
+                            :class="item.done ? 'opacity-45' : ''"
+                        >
+                            <div class="flex items-baseline gap-3">
+                                <span
+                                    class="min-w-11 font-mono text-[26px] font-semibold text-k-warn"
+                                    >{{ item.qty }}×</span
+                                >
+                                <span
+                                    class="min-w-0 text-[30px] leading-[34px] font-bold break-words uppercase"
+                                    :class="item.done ? 'line-through' : ''"
+                                    >{{ loc(item, 'name') }}</span
+                                >
+                            </div>
                             <span
-                                class="min-w-11 font-mono text-[26px] font-semibold text-k-warn"
-                                >{{ item.qty }}×</span
-                            >
-                            <span
-                                class="text-[30px] leading-[34px] font-bold uppercase"
-                                >{{ loc(item, 'name') }}</span
+                                v-if="item.comment"
+                                class="ml-14 self-start rounded-sm bg-k-ink px-2.5 py-0.5 text-2xl font-extrabold text-k-bg uppercase"
+                                >{{ item.comment }}</span
                             >
                         </div>
                         <span
-                            v-if="item.comment"
-                            class="ml-14 self-start rounded-sm bg-k-ink px-2.5 py-0.5 text-2xl font-extrabold text-k-bg uppercase"
-                            >{{ item.comment }}</span
+                            v-if="item.done"
+                            class="flex h-16 w-28 shrink-0 items-center justify-center text-4xl font-extrabold text-k-ready"
+                            role="img"
+                            :aria-label="t('kitchen.ready')"
+                            >✓</span
                         >
+                        <button
+                            v-else
+                            type="button"
+                            class="h-16 w-28 shrink-0 rounded-md bg-k-ink text-xl font-extrabold tracking-wide text-k-bg uppercase active:bg-k-ready"
+                            :aria-label="`${t('kitchen.ready')}: ${loc(item, 'name')}`"
+                            @click="ready(item)"
+                        >
+                            {{ t('kitchen.ready') }}
+                        </button>
                     </li>
                 </ul>
-                <button
-                    type="button"
-                    class="h-[72px] border-t border-k-line bg-k-ink text-[32px] font-extrabold tracking-[0.06em] text-k-bg uppercase active:bg-k-ready"
-                    @click="ready(ticket)"
-                >
-                    {{ t('kitchen.ready') }}
-                </button>
             </article>
             <p
                 v-if="!tickets.length"

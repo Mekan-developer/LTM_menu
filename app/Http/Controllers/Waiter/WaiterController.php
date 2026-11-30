@@ -16,12 +16,14 @@ use App\Models\Hall;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\User;
+use App\Models\WaiterCall;
 use App\Repositories\HallRepository;
 use App\Repositories\MenuRepository;
 use App\Repositories\OrderRepository;
 use App\Repositories\TableRepository;
 use App\Services\HallService;
 use App\Services\SettingsService;
+use App\Services\WaiterCallService;
 use App\Services\WaiterOrderService;
 use App\Support\MenuPresenter;
 use Illuminate\Http\RedirectResponse;
@@ -50,12 +52,12 @@ class WaiterController extends Controller
         $seeAll = $user->hasPermission(Permission::TransferTables);
         $orders = $this->orders->activeForWaiter($user, $seeAll);
 
-        // Сортировка по срочности: QR ждёт → готово к выдаче → просят счёт → остальные.
+        // Сортировка по срочности: гость зовёт или QR ждёт → готово к выдаче → просят счёт → остальные.
         $rank = function (Order $o): int {
             $statuses = $o->items->pluck('status');
 
             return match (true) {
-                $statuses->contains(OrderItemStatus::Pending) => 0,
+                $o->openCalls->isNotEmpty(), $statuses->contains(OrderItemStatus::Pending) => 0,
                 $statuses->contains(OrderItemStatus::Ready) => 1,
                 $o->status->value === 'bill_requested' => 2,
                 default => 3,
@@ -159,6 +161,14 @@ class WaiterController extends Controller
         // Со схемы зала (?stay=1) остаёмся на схеме.
         return ($request->boolean('stay') ? back() : redirect()->route('waiter.index'))
             ->with('success', __('crm.order.bill_requested'));
+    }
+
+    /** Просьба гостя выполнена. */
+    public function callDone(Request $request, WaiterCall $call, WaiterCallService $calls): RedirectResponse
+    {
+        $calls->resolve($call, $request->user());
+
+        return back();
     }
 
     /** Гости пересели — заказ переходит за другой свободный стол (ТЗ 2.4). */

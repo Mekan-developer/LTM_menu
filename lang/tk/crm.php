@@ -45,8 +45,20 @@ return [
         'moved' => 'Sargyt başga stola geçirildi',
     ],
 
+    'orders' => [
+        'deleted' => 'Sargyt sebede geçirildi',
+        'restored' => 'Sargyt dikeldildi',
+        'purged' => 'Sargyt hemişelik pozuldy',
+        'reopened' => 'Sargyt ýene işde',
+        'not_completed' => 'Diňe tölenen ýa-da yzyna gaýtarylan sargydy işe gaýtaryp bolýar',
+        'table_busy' => ':table stolda başga sargyt açyk — ilki ony ýapyň ýa-da göçüriň',
+        'table_gone' => 'Bu sargydyň stoly pozulan ýa-da öçürilen',
+    ],
     'guest' => [
         'cart_changed' => 'Siz saýlaýarkaňyz menýu täzelendi. Sargydy barlaň.',
+        'order_locked' => 'Sargyt eýýäm üýtgedi ýa-da ofisiant kabul etdi. Üýtgetmek üçin ofisianty çagyryň.',
+        'dish_stopped' => '«:dish» gutardy — ýene goşup bolmaýar.',
+        'price_changed' => '«:dish» bahasy üýtgedi — ýene birini menýudan goşuň.',
     ],
 
     'cashier' => [
@@ -199,6 +211,9 @@ return [
         'late_by' => 'Gijä galdy :n min.',
         'copied' => 'Göçürilen smena: :n',
         'created' => 'Goşulan smena: :n',
+        'skipped' => 'Goýberildi (bu wagtda nobat eýýäm bar): :n',
+        'too_long' => 'Döwür 3 aýdan köp bolmaly däl.',
+        'pick_weekdays' => 'Hepdäniň günlerini saýlaň.',
     ],
     'delivery' => [
         'created' => '№:n sargyt kabul edildi',

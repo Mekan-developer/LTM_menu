@@ -5,16 +5,23 @@ namespace App\Models;
 use App\Enums\OrderItemStatus;
 use App\Enums\Station;
 use App\Models\Concerns\HasLocalizedName;
+use App\Models\Concerns\HiddenWithTrashedOrder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class OrderItem extends Model
 {
-    use HasLocalizedName;
+    use HasLocalizedName, HiddenWithTrashedOrder;
+
+    /** Причины удаления, которые ставит система, а не сотрудник текстом. */
+    public const REMOVED_QR_REJECTED = 'qr_rejected';
+
+    public const REMOVED_BY_GUEST = 'guest_removed';
 
     protected $fillable = [
         'order_id', 'dish_id', 'name_tm', 'name_ru', 'price', 'quantity', 'station', 'status',
         'comment', 'batch', 'added_by', 'sent_at', 'ready_at', 'served_at', 'removed_reason', 'removed_by',
+        'guest_key', 'guest_edited_at',
     ];
 
     protected function casts(): array
@@ -28,6 +35,7 @@ class OrderItem extends Model
             'sent_at' => 'datetime',
             'ready_at' => 'datetime',
             'served_at' => 'datetime',
+            'guest_edited_at' => 'datetime',
         ];
     }
 

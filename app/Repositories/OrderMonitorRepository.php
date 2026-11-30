@@ -5,11 +5,14 @@ namespace App\Repositories;
 use App\Enums\OrderItemStatus;
 use App\Enums\OrderStatus;
 use App\Models\ActionLog;
+use App\Models\Delivery;
 use App\Models\Order;
+use App\Models\OrderItem;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Collection as BaseCollection;
 use Illuminate\Support\Facades\DB;
 
@@ -42,6 +45,38 @@ class OrderMonitorRepository
             ->orderByDesc('orders.id')
             ->paginate($perPage)
             ->withQueryString();
+    }
+
+    /**
+     * Корзина: удалённые заказы за всё время хранения, недавно удалённые первыми.
+     *
+     * @param  Filters  $filters
+     * @return LengthAwarePaginator<int, Order>
+     */
+    public function trash(array $filters, int $perPage = 50): LengthAwarePaginator
+    {
+        return Order::onlyTrashed()
+            ->when($filters['channel'], fn (Builder $q, string $channel) => $q->where('orders.channel', $channel))
+            ->when($filters['q'], fn (Builder $q, string $term) => $this->search($q, $term))
+            ->with([
+                'table:id,number',
+                'waiter:id,name',
+                'guest:id,name,phone',
+                'deletedBy:id,name',
+                'delivery' => fn ($q) => $q->withoutGlobalScope(Delivery::TRASHED_ORDER_SCOPE),
+                'activePayment',
+            ])
+            ->withSum(['items as items_qty' => fn ($q) => $q->withoutGlobalScope(OrderItem::TRASHED_ORDER_SCOPE)
+                ->whereIn('status', OrderItemStatus::billable())], 'quantity')
+            ->orderByDesc('orders.deleted_at')
+            ->orderByDesc('orders.id')
+            ->paginate($perPage)
+            ->withQueryString();
+    }
+
+    public function trashCount(): int
+    {
+        return Order::onlyTrashed()->count();
     }
 
     /**
@@ -79,6 +114,7 @@ class OrderMonitorRepository
     {
         return DB::table('orders')
             ->join('users', 'users.id', '=', 'orders.waiter_id')
+            ->whereNull('orders.deleted_at')
             ->whereBetween('orders.opened_at', [$from, $to])
             ->distinct()
             ->orderBy('users.name')
@@ -86,17 +122,23 @@ class OrderMonitorRepository
             ->map(fn ($u) => ['id' => (int) $u->id, 'name' => (string) $u->name]);
     }
 
-    public function detail(int $id): ?Order
+    /** @param  bool  $withTrashed  открыть и заказ из корзины — тем, кто может удалять */
+    public function detail(int $id, bool $withTrashed = false): ?Order
     {
+        // Позиции, оплаты и доставка удалённого заказа скрыты везде, кроме этой карточки.
+        $evenTrashed = fn (Relation $q) => $q->getQuery()->withoutGlobalScope(OrderItem::TRASHED_ORDER_SCOPE);
+
         return Order::query()
+            ->when($withTrashed, fn (Builder $q) => $q->withTrashed())
             ->with([
                 'table:id,number,hall_id', 'table.hall:id,name_tm,name_ru',
-                'waiter:id,name', 'guest:id,name,phone',
-                'items' => fn ($q) => $q->orderBy('id'),
+                'waiter:id,name', 'guest:id,name,phone', 'deletedBy:id,name',
+                'items' => fn ($q) => $evenTrashed($q)->orderBy('id'),
                 'items.addedBy:id,name', 'items.removedBy:id,name',
-                'delivery.courier:id,name',
-                'payments' => fn ($q) => $q->orderBy('id'),
+                'delivery' => $evenTrashed, 'delivery.courier:id,name',
+                'payments' => fn ($q) => $evenTrashed($q)->orderBy('id'),
                 'payments.cashier:id,name', 'payments.tips',
+                'events.user:id,name',
             ])
             ->find($id);
     }
@@ -158,7 +200,8 @@ class OrderMonitorRepository
                     ->orWhereHas('table', fn (Builder $t) => $t->withTrashed()->where('number', $digits));
 
                 if (strlen($digits) >= 3) {
-                    $w->orWhereHas('delivery', fn (Builder $d) => $d->where('phone', 'like', '%'.$digits.'%'))
+                    $w->orWhereHas('delivery', fn (Builder $d) => $d->withoutGlobalScope(Delivery::TRASHED_ORDER_SCOPE)
+                        ->where('phone', 'like', '%'.$digits.'%'))
                         ->orWhereHas('guest', fn (Builder $g) => $g->where('phone', 'like', '%'.$digits.'%'));
                 }
 
@@ -166,7 +209,9 @@ class OrderMonitorRepository
             }
 
             $like = '%'.$term.'%';
-            $w->whereHas('delivery', fn (Builder $d) => $d->whereRaw('lower(customer_name) like ?', [$like]))
+            // Тот же поиск работает и в корзине — доставку удалённого заказа тоже смотрим.
+            $w->whereHas('delivery', fn (Builder $d) => $d->withoutGlobalScope(Delivery::TRASHED_ORDER_SCOPE)
+                ->whereRaw('lower(customer_name) like ?', [$like]))
                 ->orWhereHas('guest', fn (Builder $g) => $g->whereRaw('lower(name) like ?', [$like]))
                 ->orWhereHas('waiter', fn (Builder $u) => $u->whereRaw('lower(name) like ?', [$like]));
         });

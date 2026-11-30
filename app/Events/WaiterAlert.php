@@ -8,7 +8,8 @@ use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Foundation\Events\Dispatchable;
 
 /**
- * Сигнал официантам: новый QR-заказ (type=qr_order) или блюдо готово (type=ready).
+ * Сигнал официантам: новый QR-заказ (type=qr_order), гость изменил его (type=qr_changed),
+ * гость зовёт (type=call, call_done — просьба выполнена) или блюдо готово (type=ready).
  * Клиент сам решает, показывать ли: свой стол, неназначенный QR или право видеть все столы.
  */
 class WaiterAlert implements ShouldBroadcastNow

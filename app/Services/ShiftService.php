@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\ShiftRepeat;
 use App\Enums\SystemRole;
 use App\Models\Attendance;
 use App\Models\Branch;
@@ -16,7 +17,7 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Смены (ТЗ 2.12 «График смен»): график на неделю или месяц, копирование прошлой недели,
- * шаблоны вроде 2/2, отметка прихода и ухода по PIN, опоздания и ранний уход, табель.
+ * заполнение на период (все, нечётные дни, 2/2…), отметка прихода и ухода по PIN, опоздания и ранний уход, табель.
  */
 class ShiftService
 {
@@ -116,11 +117,16 @@ class ShiftService
     }
 
     /**
-     * Шаблон: N дней работы, M выходных по кругу (2/2, 5/2, сутки через трое…) с даты начала по дату конца.
-     * Дни, где у сотрудника уже есть смена, не трогаем.
+     * Заполнить график на период разом: все, нечётные, чётные дни, дни недели или цикл N/M
+     * (2/2, 5/2, сутки через трое…). Где у сотрудника на это время уже есть смена — не трогаем.
+     *
+     * @param  list<int>  $weekdays  для ShiftRepeat::Weekdays
+     * @return array{created: int, skipped: int}
      */
-    public function applyPattern(int $userId, string $from, string $until, int $work, int $off, string $start, string $end, User $actor): int
-    {
+    public function applyPattern(
+        int $userId, string $from, string $until, ShiftRepeat $repeat, string $start, string $end, ?string $note, User $actor,
+        array $weekdays = [], int $work = 1, int $off = 0,
+    ): array {
         $day = CarbonImmutable::parse($from)->startOfDay();
         $last = CarbonImmutable::parse($until)->startOfDay();
 
@@ -128,28 +134,31 @@ class ShiftService
             throw ValidationException::withMessages(['until' => __('crm.shifts.bad_period')]);
         }
 
-        return DB::transaction(function () use ($userId, $day, $last, $work, $off, $start, $end, $actor) {
+        return DB::transaction(function () use ($userId, $day, $last, $repeat, $start, $end, $note, $actor, $weekdays, $work, $off) {
             $created = 0;
+            $skipped = 0;
 
             for ($i = 0; $day->lessThanOrEqualTo($last); $i++, $day = $day->addDay()) {
-                if ($i % ($work + $off) >= $work) {
-                    continue; // выходной
+                if (! $repeat->includes($day, $i, $weekdays, $work, $off)) {
+                    continue;
                 }
 
                 [$s, $e] = $this->span($day->toDateString(), $start, $end);
 
                 if ($this->overlaps($userId, $s, $e)) {
+                    $skipped++;
+
                     continue;
                 }
 
                 Shift::query()->create([
                     'branch_id' => Branch::currentId(), 'user_id' => $userId, 'starts_at' => $s, 'ends_at' => $e,
-                    'created_by' => $actor->id,
+                    'note' => filled($note) ? $note : null, 'created_by' => $actor->id,
                 ]);
                 $created++;
             }
 
-            return $created;
+            return ['created' => $created, 'skipped' => $skipped];
         });
     }
 

@@ -13,6 +13,7 @@ use App\Http\Controllers\Guest\BookingController as GuestBookingController;
 use App\Http\Controllers\Guest\DeliveryController as GuestDeliveryController;
 use App\Http\Controllers\Guest\GuestController;
 use App\Http\Controllers\Guest\ReviewController as GuestReviewController;
+use App\Http\Controllers\Guest\WaiterCallController as GuestWaiterCallController;
 use App\Http\Controllers\Guests\GuestController as GuestBaseController;
 use App\Http\Controllers\Hall\HallController;
 use App\Http\Controllers\HomeController;
@@ -46,6 +47,8 @@ Route::name('guest.')->group(function () {
     Route::post('/t/{token}/orders', [GuestController::class, 'store'])->middleware('throttle:guest-orders')->name('orders.store');
     Route::get('/o/{publicToken}', [GuestController::class, 'show'])->name('order');
     Route::get('/o/{publicToken}/status.json', [GuestController::class, 'status'])->name('order.status');
+    Route::put('/o/{publicToken}/batches/{batch}', [GuestController::class, 'update'])->whereNumber('batch')->middleware('throttle:guest-order-edits')->name('order.update');
+    Route::post('/o/{publicToken}/calls', [GuestWaiterCallController::class, 'store'])->middleware('throttle:guest-calls')->name('order.call');
     Route::get('/book', [GuestBookingController::class, 'create'])->name('booking');
     Route::post('/book', [GuestBookingController::class, 'store'])->middleware('throttle:guest-orders')->name('booking.store');
     Route::get('/delivery', [GuestDeliveryController::class, 'create'])->name('delivery');
@@ -166,7 +169,15 @@ Route::middleware('auth')->group(function () {
     Route::get('/my-shifts', MyShiftsController::class)->name('my-shifts');
 
     // Все заказы за период: зал, QR, доставка, самовывоз — для мониторинга
-    Route::get('/orders', [OrderController::class, 'index'])->middleware('permission:orders')->name('orders.index');
+    Route::middleware('permission:orders')->prefix('orders')->name('orders.')->group(function () {
+        Route::get('/', [OrderController::class, 'index'])->name('index');
+        Route::post('/{order}/reopen', [OrderController::class, 'reopen'])->middleware('permission:cancel_payment')->name('reopen');
+        Route::middleware('permission:delete_orders')->group(function () {
+            Route::delete('/{order}', [OrderController::class, 'destroy'])->name('destroy');
+            Route::post('/trash/{order}/restore', [OrderController::class, 'restore'])->withTrashed()->name('restore');
+            Route::delete('/trash/{order}', [OrderController::class, 'purge'])->withTrashed()->name('purge');
+        });
+    });
 
     // Экран курьера: только свои заказы — проверяет DeliveryService
     Route::middleware('permission:area_courier')->prefix('courier')->name('courier.')->group(function () {
@@ -231,6 +242,7 @@ Route::middleware('auth')->group(function () {
         Route::post('/orders/{order}/batches/{batch}/reject', [WaiterController::class, 'rejectQr'])->whereNumber('batch')->name('qr.reject');
         Route::post('/orders/{order}/batches/{batch}/served', [WaiterController::class, 'served'])->whereNumber('batch')->name('served');
         Route::post('/orders/{order}/bill', [WaiterController::class, 'bill'])->name('bill');
+        Route::post('/calls/{call}/done', [WaiterController::class, 'callDone'])->name('calls.done');
         Route::post('/orders/{order}/transfer', [WaiterController::class, 'transfer'])->name('transfer');
         Route::post('/orders/{order}/move', [WaiterController::class, 'move'])->name('move');
         Route::get('/orders/{order}/print', [WaiterController::class, 'printBill'])->name('print');
@@ -238,7 +250,7 @@ Route::middleware('auth')->group(function () {
 
     // Экран кухни и бара
     Route::middleware('permission:area_kitchen')->prefix('kitchen')->name('kitchen.')->group(function () {
-        Route::post('/orders/{order}/batches/{batch}/ready', [KitchenController::class, 'ready'])->whereNumber('batch')->name('ready');
+        Route::post('/items/{item}/ready', [KitchenController::class, 'ready'])->name('ready');
         Route::get('/{station?}', [KitchenController::class, 'index'])->whereIn('station', ['kitchen', 'bar'])->name('index');
     });
 

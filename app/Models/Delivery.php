@@ -4,12 +4,15 @@ namespace App\Models;
 
 use App\Enums\DeliveryStatus;
 use App\Enums\PaymentMethod;
+use App\Models\Concerns\HiddenWithTrashedOrder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /** Доставка или самовывоз заказа (ТЗ 2.6). */
 class Delivery extends Model
 {
+    use HiddenWithTrashedOrder;
+
     protected $fillable = [
         'order_id', 'status', 'customer_name', 'phone', 'address', 'planned_method', 'courier_id', 'created_by',
         'accepted_at', 'cooking_at', 'ready_at', 'picked_at', 'finished_at',

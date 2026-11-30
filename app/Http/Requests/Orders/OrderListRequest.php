@@ -27,6 +27,7 @@ class OrderListRequest extends FormRequest
             'waiter' => ['nullable', 'integer'],
             'q' => ['nullable', 'string', 'max:60'],
             'show' => ['nullable', 'integer'],
+            'trash' => ['nullable', 'boolean'],
             'page' => ['nullable', 'integer', 'min:1'],
         ];
     }

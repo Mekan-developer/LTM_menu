@@ -10,13 +10,16 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Order extends Model
 {
+    use SoftDeletes;
+
     protected $fillable = [
         'public_token', 'dining_table_id', 'waiter_id', 'guest_id', 'source', 'channel', 'status', 'guest_comment',
         'discount_percent', 'subtotal', 'discount_amount', 'bonus_paid', 'delivery_fee', 'total', 'batch_counter',
-        'opened_at', 'bill_requested_at', 'paid_at', 'closed_at',
+        'opened_at', 'bill_requested_at', 'paid_at', 'closed_at', 'deleted_by', 'delete_reason',
     ];
 
     /** Совпадают с DEFAULT в миграции: после create() суммы и счётчик уже не null. */
@@ -70,6 +73,16 @@ class Order extends Model
         return $this->hasMany(OrderItem::class);
     }
 
+    /**
+     * Просьбы гостя, которые официант ещё не выполнил.
+     *
+     * @return HasMany<WaiterCall, $this>
+     */
+    public function openCalls(): HasMany
+    {
+        return $this->hasMany(WaiterCall::class)->whereNull('resolved_at')->orderBy('id');
+    }
+
     /** @return HasMany<Payment, $this> */
     public function payments(): HasMany
     {
@@ -80,6 +93,18 @@ class Order extends Model
     public function activePayment(): HasOne
     {
         return $this->hasOne(Payment::class)->whereNull('cancelled_at')->latestOfMany();
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function deletedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'deleted_by');
+    }
+
+    /** @return HasMany<OrderEvent, $this> */
+    public function events(): HasMany
+    {
+        return $this->hasMany(OrderEvent::class)->orderBy('id');
     }
 
     public function isActive(): bool

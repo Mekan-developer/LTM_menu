@@ -7,10 +7,12 @@ use App\Models\Delivery;
 use App\Models\DiningTable;
 use App\Models\Dish;
 use App\Models\Shift;
+use App\Models\User;
 use App\Services\SettingsService;
 use App\Services\ShiftService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Testing\TestResponse;
 
 beforeEach(function () {
     Carbon::setTestNow('2026-12-07 08:55'); // понедельник
@@ -36,12 +38,67 @@ it('шаблон 2/2 заполняет период, занятые дни не
     $this->post(route('shifts.store'), ['user_id' => $cook->id, 'date' => '2026-12-07', 'start' => '10:00', 'end' => '16:00']);
 
     $this->post(route('shifts.pattern'), [
-        'user_id' => $cook->id, 'from' => '2026-12-07', 'until' => '2026-12-14', 'work' => 2, 'off' => 2, 'start' => '09:00', 'end' => '21:00',
+        'user_id' => $cook->id, 'rule' => 'cycle', 'from' => '2026-12-07', 'until' => '2026-12-14', 'work' => 2, 'off' => 2, 'start' => '09:00', 'end' => '21:00',
     ])->assertSessionHasNoErrors();
 
     // 7,8 — работа (7-е уже было), 9,10 — выходные, 11,12 — работа, 13,14 — выходные
     expect(Shift::where('user_id', $cook->id)->orderBy('starts_at')->get()->map(fn ($s) => $s->starts_at->format('d H:i'))->all())
         ->toBe(['07 10:00', '08 09:00', '11 09:00', '12 09:00']);
+});
+
+/** Заполнить график на период; по умолчанию — вся первая неделя декабря с 09:00 до 18:00. */
+function fillShifts(User $user, array $data): TestResponse
+{
+    return test()->post(route('shifts.pattern'), [
+        'user_id' => $user->id, 'rule' => 'all', 'from' => '2026-12-07', 'until' => '2026-12-13',
+        'start' => '09:00', 'end' => '18:00', ...$data,
+    ]);
+}
+
+it('заполняет период по выбранному правилу', function (array $data, array $expectedDays) {
+    $cook = staff(SystemRole::Cook);
+
+    fillShifts($cook, $data)->assertSessionHasNoErrors();
+
+    expect(Shift::where('user_id', $cook->id)->orderBy('starts_at')->get()->map(fn ($s) => $s->starts_at->format('m-d'))->all())
+        ->toBe($expectedDays);
+})->with([
+    'все дни' => [['rule' => 'all', 'until' => '2026-12-09'], ['12-07', '12-08', '12-09']],
+    'нечётные числа через границу месяца' => [
+        ['rule' => 'odd', 'from' => '2026-12-29', 'until' => '2027-01-03'], ['12-29', '12-31', '01-01', '01-03'],
+    ],
+    'чётные числа' => [['rule' => 'even'], ['12-08', '12-10', '12-12']],
+    'дни недели: пн и сб' => [['rule' => 'weekdays', 'weekdays' => [1, 6]], ['12-07', '12-12']],
+]);
+
+it('заполняет все три месяца с комментарием на каждой смене', function () {
+    $cook = staff(SystemRole::Cook);
+
+    fillShifts($cook, ['until' => '2027-03-06', 'note' => 'бар'])->assertSessionHasNoErrors();
+
+    expect(Shift::count())->toBe(90)
+        ->and(Shift::where('note', 'бар')->count())->toBe(90);
+});
+
+it('не заполняет период длиннее трёх месяцев', function () {
+    fillShifts(staff(SystemRole::Cook), ['until' => '2027-03-07'])->assertSessionHasErrors('until');
+
+    expect(Shift::count())->toBe(0);
+});
+
+it('требует выбрать дни недели', function () {
+    fillShifts(staff(SystemRole::Cook), ['rule' => 'weekdays', 'weekdays' => []])->assertSessionHasErrors('weekdays');
+});
+
+it('добавляет вторую часть дня, а занятое время пропускает и сообщает об этом', function () {
+    $cook = staff(SystemRole::Cook);
+    fillShifts($cook, ['until' => '2026-12-08', 'start' => '09:00', 'end' => '14:00']);
+
+    fillShifts($cook, ['until' => '2026-12-08', 'start' => '17:00', 'end' => '22:00']);
+    fillShifts($cook, ['until' => '2026-12-09', 'start' => '17:00', 'end' => '22:00'])
+        ->assertSessionHas('success', __('crm.shifts.created', ['n' => 1]).'. '.__('crm.shifts.skipped', ['n' => 2]));
+
+    expect(Shift::count())->toBe(5);
 });
 
 it('копирует прошлую неделю на текущую', function () {

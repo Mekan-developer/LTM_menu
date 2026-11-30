@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\Order;
+use App\Models\WaiterCall;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -43,6 +44,13 @@ class OrderResource extends JsonResource
             'bill_requested_at' => $this->bill_requested_at?->toIso8601String(),
             'paid_at' => $this->paid_at?->toIso8601String(),
             'items' => OrderItemResource::collection($this->whenLoaded('items')),
+            // Невыполненные просьбы гостя («Позвать официанта»).
+            'calls' => $this->whenLoaded('openCalls', fn () => $this->openCalls->map(fn (WaiterCall $c) => [
+                'id' => $c->id,
+                'type' => $c->type->value,
+                'comment' => $c->comment,
+                'created_at' => $c->created_at?->toIso8601String(),
+            ])->values()),
             'delivery' => $this->whenLoaded('delivery', fn () => $this->delivery ? [
                 'status' => $this->delivery->status->value,
                 'name' => $this->delivery->customer_name,

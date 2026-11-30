@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Shifts;
 
+use App\Enums\ShiftRepeat;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Shifts\AttendanceRequest;
 use App\Http\Requests\Shifts\PatternRequest;
@@ -88,11 +89,20 @@ class ShiftController extends Controller
     public function pattern(PatternRequest $request): RedirectResponse
     {
         $v = $request->validated();
-        $n = $this->shifts->applyPattern(
-            (int) $v['user_id'], $v['from'], $v['until'], (int) $v['work'], (int) $v['off'], $v['start'], $v['end'], $request->user(),
+        $result = $this->shifts->applyPattern(
+            (int) $v['user_id'], $v['from'], $v['until'], ShiftRepeat::from($v['rule']), $v['start'], $v['end'], $v['note'] ?? null, $request->user(),
+            weekdays: array_values(array_map(intval(...), $v['weekdays'] ?? [])),
+            work: (int) ($v['work'] ?? 1),
+            off: (int) ($v['off'] ?? 0),
         );
 
-        return back()->with('success', __('crm.shifts.created', ['n' => $n]));
+        $message = __('crm.shifts.created', ['n' => $result['created']]);
+
+        if ($result['skipped'] > 0) {
+            $message .= '. '.__('crm.shifts.skipped', ['n' => $result['skipped']]);
+        }
+
+        return back()->with('success', $message);
     }
 
     /** Исправить отметку (?attendance) или внести забытую. */
