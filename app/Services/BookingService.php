@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\BookingStatus;
+use App\Enums\OrderEventType;
 use App\Enums\OrderItemStatus;
 use App\Enums\OrderSource;
 use App\Enums\OrderStatus;
@@ -33,6 +34,7 @@ class BookingService
         private readonly BookingRepository $bookings,
         private readonly MenuRepository $menu,
         private readonly OrderRepository $orders,
+        private readonly OrderHistory $history,
         private readonly OrderCalculator $calculator,
         private readonly GuestService $guests,
         private readonly SettingsService $settings,
@@ -166,7 +168,7 @@ class BookingService
         /** @var list<string> $stations */
         $stations = array_values($booking->items->map(fn ($i) => $i->station->value)->unique()->all());
 
-        $order = DB::transaction(function () use ($booking) {
+        $order = DB::transaction(function () use ($booking, $user) {
             $table = DiningTable::query()->lockForUpdate()->findOrFail($booking->dining_table_id);
 
             if ($this->orders->activeForTableLocked($table) !== null) {
@@ -202,6 +204,10 @@ class BookingService
                 }
                 $this->calculator->recalculate($order);
             }
+
+            $this->history->record($order, OrderEventType::Opened, [
+                'table' => $table->number, 'items' => OrderHistory::items($order->items()->get()),
+            ], $user);
 
             $booking->update([
                 'status' => BookingStatus::Arrived->value,

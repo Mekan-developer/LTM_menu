@@ -47,6 +47,14 @@ class ActionLogger
 
     public const ORDER_CANCELLED = 'order_cancelled';
 
+    public const ORDER_DELETED = 'order_deleted';
+
+    public const ORDER_RESTORED = 'order_restored';
+
+    public const ORDER_PURGED = 'order_purged';
+
+    public const ORDER_REOPENED = 'order_reopened';
+
     public const DELIVERY_FEE_CHANGED = 'delivery_fee_changed';
 
     public const PAYMENT_METHOD_CHANGED = 'payment_method_changed';

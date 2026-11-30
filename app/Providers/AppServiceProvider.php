@@ -72,5 +72,10 @@ class AppServiceProvider extends ServiceProvider
 
         // Гость с QR: не больше 10 заказов в минуту с одного адреса.
         RateLimiter::for('guest-orders', fn (Request $request) => Limit::perMinute(10)->by($request->ip()));
+        // Правки заказа — отдельный счётчик на заказ: за общим Wi-Fi у всех гостей один адрес.
+        RateLimiter::for('guest-order-edits', fn (Request $request) => Limit::perMinute(20)
+            ->by($request->ip().'|'.$request->route('publicToken')));
+        RateLimiter::for('guest-calls', fn (Request $request) => Limit::perMinute(6)
+            ->by($request->ip().'|'.$request->route('publicToken')));
     }
 }

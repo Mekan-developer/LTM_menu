@@ -33,6 +33,10 @@ const actions = [
     'guests_exported',
     'booking_cancelled',
     'order_cancelled',
+    'order_deleted',
+    'order_restored',
+    'order_reopened',
+    'order_purged',
     'delivery_fee_changed',
     'payment_method_changed',
     'courier_cash_received',
@@ -81,6 +85,19 @@ function details(log) {
             return `${t('stock.shortage')} ${money(p.shortage, true)} · ${t('stock.surplus')} ${money(p.surplus, true)}`;
         case 'sale_changed':
             return `${p.name}: ${saleText(p.old)} → ${saleText(p.new)}`;
+        case 'order_deleted':
+        case 'order_reopened':
+        case 'order_restored':
+        case 'order_purged':
+            return [
+                `№${p.order_id}`,
+                money(p.total ?? 0, true),
+                p.reason,
+                p.deleted_by && `${t('log.deleted_by')}: ${p.deleted_by}`,
+                p.auto && t('log.auto_purge'),
+            ]
+                .filter(Boolean)
+                .join(' · ');
         case 'table_moved':
             return `${t('tables.table')} ${p.from} → ${p.to}`;
         default:

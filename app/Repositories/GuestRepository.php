@@ -77,6 +77,7 @@ class GuestRepository
             ->leftJoin('dining_tables', 'dining_tables.id', '=', 'orders.dining_table_id')
             ->leftJoin('users', 'users.id', '=', 'orders.waiter_id')
             ->where('orders.guest_id', $guest->id)
+            ->whereNull('orders.deleted_at')
             ->whereIn('orders.status', [OrderStatus::Paid->value, OrderStatus::Refunded->value])
             ->orderByDesc('orders.paid_at')
             ->limit($limit)
@@ -94,6 +95,7 @@ class GuestRepository
         return DB::table('reviews')
             ->join('orders', 'orders.id', '=', 'reviews.order_id')
             ->where('orders.guest_id', $guest->id)
+            ->whereNull('orders.deleted_at')
             ->whereNotNull('reviews.submitted_at')
             ->orderByDesc('reviews.submitted_at')
             ->get(['reviews.id', 'reviews.rating', 'reviews.comment', 'reviews.submitted_at', 'reviews.order_id']);

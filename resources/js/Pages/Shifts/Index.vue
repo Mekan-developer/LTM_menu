@@ -80,17 +80,47 @@ function chipClass(s) {
     return 'border-line bg-surface-2';
 }
 
-// --- Смена: добавить / изменить / удалить ----------------------------------
-const editing = ref(null); // { shift?, user_id, date }
+// --- Смена: добавить (один день или сразу период) / изменить / удалить ------
+const repeats = ['once', 'all', 'odd', 'even', 'weekdays', 'cycle'];
+const presets = [
+    [2, 2],
+    [5, 2],
+    [1, 1],
+    [1, 3],
+];
+const monthOptions = [1, 2, 3];
+// Последний день периода в n месяцев; 31.01 + 1 месяц — это конец февраля, а не март.
+function periodEnd(from, months) {
+    if (!from) return '';
+    const start = parse(from);
+    const end = new Date(start.getFullYear(), start.getMonth() + months, 1);
+    const lastDay = new Date(
+        end.getFullYear(),
+        end.getMonth() + 1,
+        0,
+    ).getDate();
+    end.setDate(Math.min(start.getDate(), lastDay));
+    return addDays(ymd(end), -1);
+}
+
+const editing = ref(null); // { shift? }
 const shiftForm = useForm({
     user_id: null,
-    date: '',
+    date: '', // для периода — первый день
     start: '09:00',
     end: '21:00',
     note: '',
+    rule: 'once',
+    until: '',
+    weekdays: [1, 2, 3, 4, 5],
+    work: 2,
+    off: 2,
 });
+const repeating = computed(
+    () => !editing.value?.shift && shiftForm.rule !== 'once',
+);
 const lastTimes = ref({ start: '09:00', end: '21:00' });
-function openShift(userId, day, shift = null) {
+function openShift(userId, day, shift = null, rule = 'once') {
     editing.value = { shift };
     shiftForm.clearErrors();
     shiftForm.user_id = userId;
@@ -98,6 +128,21 @@ function openShift(userId, day, shift = null) {
     shiftForm.start = shift?.start ?? lastTimes.value.start;
     shiftForm.end = shift?.end ?? lastTimes.value.end;
     shiftForm.note = shift?.note ?? '';
+    shiftForm.rule = rule;
+    shiftForm.until = periodEnd(day, 1);
+}
+// Сдвинули начало — выбранная длина периода («2 месяца») сохраняется.
+function setDate(day) {
+    const months = monthOptions.find(
+        (n) => periodEnd(shiftForm.date, n) === shiftForm.until,
+    );
+    shiftForm.date = day;
+    if (months) shiftForm.until = periodEnd(day, months);
+}
+function toggleWeekday(n) {
+    shiftForm.weekdays = shiftForm.weekdays.includes(n)
+        ? shiftForm.weekdays.filter((d) => d !== n)
+        : [...shiftForm.weekdays, n];
 }
 function saveShift() {
     lastTimes.value = { start: shiftForm.start, end: shiftForm.end };
@@ -105,8 +150,10 @@ function saveShift() {
         preserveScroll: true,
         onSuccess: () => (editing.value = null),
     };
+    shiftForm.transform((data) => ({ ...data, from: data.date }));
     if (editing.value.shift)
         shiftForm.put(route('shifts.update', editing.value.shift.id), opts);
+    else if (repeating.value) shiftForm.post(route('shifts.pattern'), opts);
     else shiftForm.post(route('shifts.store'), opts);
 }
 function deleteShift() {
@@ -149,35 +196,6 @@ function saveAttendance() {
         },
     );
 }
-
-// --- Шаблон 2/2, 5/2… --------------------------------------------------------
-const patterning = ref(false);
-const presets = [
-    [2, 2],
-    [5, 2],
-    [1, 1],
-    [1, 3],
-];
-const patternForm = useForm({
-    user_id: null,
-    from: props.week,
-    until: addDays(props.week, 27),
-    work: 2,
-    off: 2,
-    start: '09:00',
-    end: '21:00',
-});
-function openPattern() {
-    patternForm.clearErrors();
-    patternForm.from = props.week;
-    patternForm.until = addDays(props.week, 27);
-    patterning.value = true;
-}
-const savePattern = () =>
-    patternForm.post(route('shifts.pattern'), {
-        preserveScroll: true,
-        onSuccess: () => (patterning.value = false),
-    });
 
 function copyWeek() {
     if (!confirm(t('shifts.confirm_copy'))) return;
@@ -272,9 +290,9 @@ const showTimesheet = () =>
                             t('shifts.copy_week')
                         }}</Btn
                     >
-                    <Btn size="sm" @click="openPattern"
+                    <Btn size="sm" @click="openShift(null, week, null, 'all')"
                         ><Icon name="calendar" :size="16" />{{
-                            t('shifts.pattern')
+                            t('shifts.fill_period')
                         }}</Btn
                     >
                 </div>
@@ -587,7 +605,11 @@ const showTimesheet = () =>
         <!-- Смена -->
         <Modal
             :show="editing !== null"
-            :title="`${editing?.shift ? t('shifts.edit') : t('shifts.add')}: ${editingName}, ${shiftForm.date ? date(shiftForm.date + 'T12:00:00') : ''}`"
+            :title="
+                editing?.shift
+                    ? `${t('shifts.edit')}: ${editingName}, ${date(shiftForm.date + 'T12:00:00')}`
+                    : t('shifts.add')
+            "
             @close="editing = null"
         >
             <form
@@ -595,6 +617,171 @@ const showTimesheet = () =>
                 class="flex flex-col gap-4"
                 @submit.prevent="saveShift"
             >
+                <template v-if="!editing?.shift">
+                    <Field
+                        :label="t('shifts.employee')"
+                        for="sh-u"
+                        :error="shiftForm.errors.user_id"
+                    >
+                        <Select
+                            id="sh-u"
+                            v-model="shiftForm.user_id"
+                            :placeholder="t('shifts.pick_employee')"
+                        >
+                            <option
+                                v-for="p in staff"
+                                :key="p.id"
+                                :value="p.id"
+                            >
+                                {{ p.name }}
+                            </option>
+                        </Select>
+                    </Field>
+
+                    <div class="flex flex-col gap-2">
+                        <span class="text-[13px] font-medium">{{
+                            t('shifts.repeat')
+                        }}</span>
+                        <div role="radiogroup" class="grid grid-cols-3 gap-2">
+                            <button
+                                v-for="r in repeats"
+                                :key="r"
+                                type="button"
+                                role="radio"
+                                :aria-checked="shiftForm.rule === r"
+                                class="min-h-9 rounded-md border px-2 py-1 text-[13px] leading-tight"
+                                :class="
+                                    shiftForm.rule === r
+                                        ? 'border-ink bg-ink text-paper'
+                                        : 'border-line hover:bg-surface-2'
+                                "
+                                @click="shiftForm.rule = r"
+                            >
+                                {{ t(`shifts.repeat_${r}`) }}
+                            </button>
+                        </div>
+                    </div>
+
+                    <div
+                        v-if="shiftForm.rule === 'weekdays'"
+                        class="flex flex-col gap-1.5"
+                    >
+                        <div class="grid grid-cols-7 gap-1.5">
+                            <button
+                                v-for="(d, i) in days"
+                                :key="d"
+                                type="button"
+                                class="h-9 rounded-md border text-[13px] capitalize"
+                                :class="
+                                    shiftForm.weekdays.includes(i + 1)
+                                        ? 'border-ink bg-ink text-paper'
+                                        : 'border-line hover:bg-surface-2'
+                                "
+                                :aria-pressed="
+                                    shiftForm.weekdays.includes(i + 1)
+                                "
+                                @click="toggleWeekday(i + 1)"
+                            >
+                                {{ dayLabel(d) }}
+                            </button>
+                        </div>
+                        <span
+                            v-if="shiftForm.errors.weekdays"
+                            class="text-xs text-danger"
+                            >{{ shiftForm.errors.weekdays }}</span
+                        >
+                    </div>
+
+                    <div
+                        v-if="shiftForm.rule === 'cycle'"
+                        class="flex flex-col gap-2"
+                    >
+                        <span class="text-[13px] font-medium">{{
+                            t('shifts.cycle')
+                        }}</span>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button
+                                v-for="[w, o] in presets"
+                                :key="`${w}/${o}`"
+                                type="button"
+                                class="h-9 rounded-md border px-3 font-mono text-sm"
+                                :class="
+                                    shiftForm.work === w && shiftForm.off === o
+                                        ? 'border-ink bg-ink text-paper'
+                                        : 'border-line hover:bg-surface-2'
+                                "
+                                @click="
+                                    shiftForm.work = w;
+                                    shiftForm.off = o;
+                                "
+                            >
+                                {{ w }}/{{ o }}
+                            </button>
+                            <span class="text-xs text-ink-3">{{
+                                t('shifts.cycle_hint', {
+                                    w: shiftForm.work,
+                                    o: shiftForm.off,
+                                })
+                            }}</span>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-3">
+                        <Field
+                            :label="
+                                repeating
+                                    ? t('shifts.from_date')
+                                    : t('shifts.day')
+                            "
+                            for="sh-d"
+                            :error="
+                                shiftForm.errors.date ?? shiftForm.errors.from
+                            "
+                        >
+                            <TextInput
+                                id="sh-d"
+                                :model-value="shiftForm.date"
+                                @update:model-value="setDate"
+                                type="date"
+                                mono
+                            />
+                        </Field>
+                        <Field
+                            v-if="repeating"
+                            :label="t('shifts.until_date')"
+                            for="sh-t"
+                            :error="shiftForm.errors.until"
+                        >
+                            <TextInput
+                                id="sh-t"
+                                v-model="shiftForm.until"
+                                type="date"
+                                :min="shiftForm.date"
+                                :max="periodEnd(shiftForm.date, 3)"
+                                mono
+                            />
+                        </Field>
+                    </div>
+                    <div v-if="repeating" class="flex gap-2">
+                        <button
+                            v-for="n in monthOptions"
+                            :key="n"
+                            type="button"
+                            class="h-8 flex-1 rounded-md border text-[13px]"
+                            :class="
+                                shiftForm.until === periodEnd(shiftForm.date, n)
+                                    ? 'border-ink bg-ink text-paper'
+                                    : 'border-line hover:bg-surface-2'
+                            "
+                            @click="
+                                shiftForm.until = periodEnd(shiftForm.date, n)
+                            "
+                        >
+                            {{ t('shifts.months', { n }) }}
+                        </button>
+                    </div>
+                </template>
+
                 <div class="grid grid-cols-2 gap-3">
                     <Field
                         :label="t('shifts.start')"
@@ -639,6 +826,9 @@ const showTimesheet = () =>
                         :placeholder="t('shifts.note_ph')"
                     />
                 </Field>
+                <p v-if="repeating" class="text-xs text-ink-3">
+                    {{ t('shifts.pattern_hint') }}
+                </p>
 
                 <div
                     v-if="editing?.shift"
@@ -699,8 +889,9 @@ const showTimesheet = () =>
                 <Btn
                     type="submit"
                     form="shift-form"
+                    :disabled="!shiftForm.user_id"
                     :loading="shiftForm.processing"
-                    >{{ t('common.save') }}</Btn
+                    >{{ repeating ? t('shifts.fill') : t('common.save') }}</Btn
                 >
             </template>
         </Modal>
@@ -769,128 +960,6 @@ const showTimesheet = () =>
                     form="att-form"
                     :loading="attForm.processing"
                     >{{ t('common.save') }}</Btn
-                >
-            </template>
-        </Modal>
-
-        <!-- Шаблон -->
-        <Modal
-            :show="patterning"
-            :title="t('shifts.pattern')"
-            @close="patterning = false"
-        >
-            <form
-                id="pat-form"
-                class="flex flex-col gap-4"
-                @submit.prevent="savePattern"
-            >
-                <Field
-                    :label="t('shifts.employee')"
-                    for="pt-u"
-                    :error="patternForm.errors.user_id"
-                >
-                    <Select
-                        id="pt-u"
-                        v-model="patternForm.user_id"
-                        :placeholder="t('shifts.pick_employee')"
-                    >
-                        <option v-for="p in staff" :key="p.id" :value="p.id">
-                            {{ p.name }}
-                        </option>
-                    </Select>
-                </Field>
-                <div class="flex flex-col gap-2">
-                    <span class="text-[13px] font-medium">{{
-                        t('shifts.cycle')
-                    }}</span>
-                    <div class="flex flex-wrap items-center gap-2">
-                        <button
-                            v-for="[w, o] in presets"
-                            :key="`${w}/${o}`"
-                            type="button"
-                            class="h-9 rounded-md border px-3 font-mono text-sm"
-                            :class="
-                                patternForm.work === w && patternForm.off === o
-                                    ? 'border-ink bg-ink text-paper'
-                                    : 'border-line hover:bg-surface-2'
-                            "
-                            @click="
-                                patternForm.work = w;
-                                patternForm.off = o;
-                            "
-                        >
-                            {{ w }}/{{ o }}
-                        </button>
-                        <span class="text-xs text-ink-3">{{
-                            t('shifts.cycle_hint', {
-                                w: patternForm.work,
-                                o: patternForm.off,
-                            })
-                        }}</span>
-                    </div>
-                </div>
-                <div class="grid grid-cols-2 gap-3">
-                    <Field
-                        :label="t('shifts.from_date')"
-                        for="pt-f"
-                        :error="patternForm.errors.from"
-                    >
-                        <TextInput
-                            id="pt-f"
-                            v-model="patternForm.from"
-                            type="date"
-                            mono
-                        />
-                    </Field>
-                    <Field
-                        :label="t('shifts.until_date')"
-                        for="pt-t"
-                        :error="patternForm.errors.until"
-                    >
-                        <TextInput
-                            id="pt-t"
-                            v-model="patternForm.until"
-                            type="date"
-                            mono
-                        />
-                    </Field>
-                    <Field
-                        :label="t('shifts.start')"
-                        for="pt-s"
-                        :error="patternForm.errors.start"
-                    >
-                        <TextInput
-                            id="pt-s"
-                            v-model="patternForm.start"
-                            type="time"
-                            mono
-                        />
-                    </Field>
-                    <Field
-                        :label="t('shifts.end')"
-                        for="pt-e"
-                        :error="patternForm.errors.end"
-                    >
-                        <TextInput
-                            id="pt-e"
-                            v-model="patternForm.end"
-                            type="time"
-                            mono
-                        />
-                    </Field>
-                </div>
-                <p class="text-xs text-ink-3">{{ t('shifts.pattern_hint') }}</p>
-            </form>
-            <template #footer>
-                <Btn variant="ghost" @click="patterning = false">{{
-                    t('common.cancel')
-                }}</Btn>
-                <Btn
-                    type="submit"
-                    form="pat-form"
-                    :disabled="!patternForm.user_id"
-                    :loading="patternForm.processing"
-                    >{{ t('shifts.fill') }}</Btn
                 >
             </template>
         </Modal>

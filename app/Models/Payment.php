@@ -3,12 +3,15 @@
 namespace App\Models;
 
 use App\Enums\PaymentMethod;
+use App\Models\Concerns\HiddenWithTrashedOrder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Payment extends Model
 {
+    use HiddenWithTrashedOrder;
+
     protected $fillable = [
         'order_id', 'cashier_id', 'method', 'cash_amount', 'card_amount', 'bonus_amount', 'bonus_accrued', 'total',
         'cancelled_at', 'cancelled_by', 'cancel_reason',

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\DeliveryStatus;
 use App\Enums\OrderChannel;
+use App\Enums\OrderEventType;
 use App\Enums\OrderItemStatus;
 use App\Enums\OrderSource;
 use App\Enums\OrderStatus;
@@ -43,6 +44,7 @@ class DeliveryService
         private readonly ActionLogger $logger,
         private readonly Realtime $realtime,
         private readonly ShiftService $shifts,
+        private readonly OrderHistory $history,
     ) {}
 
     /**
@@ -109,6 +111,10 @@ class DeliveryService
                 'accepted_at' => $byPhone ? now() : null,
             ]);
 
+            $this->history->record($order, OrderEventType::Opened, [
+                'items' => OrderHistory::items($order->items()->get()),
+            ], $user, byGuest: $user === null);
+
             return $this->calculator->recalculate($order);
         });
 
@@ -129,7 +135,7 @@ class DeliveryService
      */
     public function sendToKitchen(Delivery $delivery, User $user): void
     {
-        $stations = DB::transaction(function () use ($delivery) {
+        $stations = DB::transaction(function () use ($delivery, $user) {
             $delivery = $this->lock($delivery);
 
             if ($delivery->status === DeliveryStatus::New) {
@@ -159,6 +165,8 @@ class DeliveryService
                 'cooking_at' => now(),
             ])->save();
 
+            $this->history->record($order, OrderEventType::ItemsSent, ['items' => OrderHistory::items($drafts)], $user);
+
             return array_values($drafts->map(fn (OrderItem $i) => $i->station->value)->unique()->all());
         });
 
@@ -181,6 +189,7 @@ class DeliveryService
             }
 
             $delivery->forceFill(['status' => DeliveryStatus::Ready->value, 'ready_at' => now()])->save();
+            $this->history->record($order, OrderEventType::DeliveryStatus, ['status' => DeliveryStatus::Ready->value]);
 
             return true;
         });
@@ -211,11 +220,15 @@ class DeliveryService
             $this->shifts->assertOnShift($courier, 'courier_id');
         }
 
-        $previous = DB::transaction(function () use ($delivery, $courier) {
+        $previous = DB::transaction(function () use ($delivery, $courier, $user) {
             $delivery = $this->lock($delivery);
             $this->assertStatus($delivery, [DeliveryStatus::New, DeliveryStatus::Accepted, DeliveryStatus::Cooking, DeliveryStatus::Ready]);
             $previous = $delivery->courier_id;
             $delivery->forceFill(['courier_id' => $courier?->id])->save();
+
+            if ($previous !== $courier?->id) {
+                $this->history->record($delivery->order, OrderEventType::CourierAssigned, ['courier' => $courier?->name], $user);
+            }
 
             return $previous;
         });
@@ -244,6 +257,7 @@ class DeliveryService
             $order->forceFill(['delivery_fee' => max(0, $fee)]);
             $this->calculator->recalculate($order);
             $this->logger->log(ActionLogger::DELIVERY_FEE_CHANGED, $order, ['old' => $old, 'new' => $fee], $user);
+            $this->history->record($order, OrderEventType::FeeChanged, ['old' => $old, 'new' => $fee], $user);
         });
 
         $this->notify($delivery->order, $delivery->status, $delivery->courier_id);
@@ -303,6 +317,7 @@ class DeliveryService
             ], $user, $delivery->courier_id);
 
             $delivery->forceFill(['status' => DeliveryStatus::Delivered->value, 'finished_at' => now()])->save();
+            $this->history->record($delivery->order, OrderEventType::DeliveryStatus, ['status' => DeliveryStatus::Delivered->value], $user);
 
             if ($payment->method !== $delivery->planned_method) {
                 $this->logger->log(ActionLogger::PAYMENT_METHOD_CHANGED, $delivery->order, [
@@ -346,6 +361,7 @@ class DeliveryService
             $this->logger->log(ActionLogger::ORDER_CANCELLED, $order, [
                 'channel' => $order->channel->value, 'total' => $order->total, 'reason' => $reason,
             ], $user);
+            $this->history->record($order, OrderEventType::Cancelled, ['reason' => $reason], $user);
 
             return $onKitchen;
         });
@@ -435,6 +451,7 @@ class DeliveryService
             $this->assertStatus($locked, $from);
             $locked->forceFill(['status' => $to->value, ...$extra])->save();
             $delivery->setRawAttributes($locked->getAttributes(), true);
+            $this->history->record($delivery->order, OrderEventType::DeliveryStatus, ['status' => $to->value]);
         });
 
         $this->notify($delivery->order, $to, $delivery->courier_id);

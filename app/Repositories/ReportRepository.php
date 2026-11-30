@@ -4,6 +4,7 @@ namespace App\Repositories;
 
 use App\Enums\OrderItemStatus;
 use App\Enums\OrderStatus;
+use App\Models\OrderItem;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -32,7 +33,7 @@ class ReportRepository
     public function activeOrdersCount(): int
     {
         // Занятые столы: заказы доставки и самовывоза стол не занимают.
-        return DB::table('orders')->whereIn('status', OrderStatus::activeValues())->whereNotNull('dining_table_id')->count();
+        return DB::table('orders')->whereNull('deleted_at')->whereIn('status', OrderStatus::activeValues())->whereNotNull('dining_table_id')->count();
     }
 
     public function tablesCount(): int
@@ -85,7 +86,7 @@ class ReportRepository
     }
 
     /**
-     * Удалённые блюда в заказах официанта (отклонённые QR-заказы не считаются).
+     * Удалённые блюда в заказах официанта (отклонённые QR-заказы и отмены самим гостем не считаются).
      *
      * @return Collection<int, \stdClass>
      */
@@ -93,9 +94,10 @@ class ReportRepository
     {
         return DB::table('order_items')
             ->join('orders', 'orders.id', '=', 'order_items.order_id')
+            ->whereNull('orders.deleted_at')
             ->where('order_items.status', OrderItemStatus::Removed->value)
             ->where(fn ($q) => $q->whereNull('order_items.removed_reason')
-                ->orWhere('order_items.removed_reason', '!=', 'qr_rejected'))
+                ->orWhereNotIn('order_items.removed_reason', [OrderItem::REMOVED_QR_REJECTED, OrderItem::REMOVED_BY_GUEST]))
             ->whereBetween('order_items.updated_at', [$from, $to])
             ->whereNotNull('orders.waiter_id')
             ->groupBy('orders.waiter_id')
@@ -111,6 +113,7 @@ class ReportRepository
     public function tableOccupancy(CarbonInterface $from, CarbonInterface $to): Collection
     {
         return DB::table('orders')
+            ->whereNull('deleted_at')
             ->whereNotNull('dining_table_id')
             ->where('status', '!=', OrderStatus::Cancelled->value)
             ->where('opened_at', '<=', $to)

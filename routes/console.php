@@ -3,6 +3,7 @@
 use App\Enums\SystemRole;
 use App\Models\User;
 use App\Services\BackupService;
+use App\Services\OrderLifecycleService;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schedule;
@@ -68,3 +69,18 @@ Schedule::command('crm:backup')
     ->dailyAt((string) config('restaurant.backup.at'))
     ->withoutOverlapping()
     ->onFailure(fn () => Log::error('Плановая резервная копия завершилась с ошибкой'));
+
+/*
+| Корзина заказов: пролежавшие дольше restaurant.trash_days удаляются окончательно.
+| php artisan crm:orders-purge — то же самое вручную.
+*/
+Artisan::command('crm:orders-purge', function (OrderLifecycleService $orders) {
+    $this->info('Удалено из корзины окончательно: '.$orders->purgeExpired());
+
+    return 0;
+})->purpose('Окончательно удалить старые заказы из корзины');
+
+Schedule::command('crm:orders-purge')
+    ->dailyAt('04:00')
+    ->withoutOverlapping()
+    ->onFailure(fn () => Log::error('Очистка корзины заказов завершилась с ошибкой'));

@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { Head, router } from '@inertiajs/vue3';
+import { Head, Link, router } from '@inertiajs/vue3';
 import axios from 'axios';
 import LangSwitch from '@/Components/LangSwitch.vue';
 import { useI18n } from '@/i18n';
@@ -13,6 +13,8 @@ const props = defineProps({
     menu: { type: Array, default: () => [] },
     version: { type: String, default: '' },
     restaurant: { type: String, default: '' },
+    // Заказ за этим столом, сделанный с этого телефона: статус и изменения.
+    myOrderUrl: { type: String, default: null },
 });
 
 const { t, loc } = useI18n();
@@ -28,6 +30,7 @@ const cartKey = isDelivery
     : `guest-cart:${props.table.token}`;
 const liveMenu = ref(props.menu);
 const liveVersion = ref(props.version);
+const liveOrderUrl = ref(props.myOrderUrl);
 
 const read = (k, fallback) => {
     try {
@@ -85,6 +88,7 @@ async function refreshMenu() {
                 ? route('guest.delivery.menu.json')
                 : route('guest.menu.json', props.table.token),
         );
+        liveOrderUrl.value = data.my_order_url ?? null;
         if (data.version !== liveVersion.value) {
             liveMenu.value = data.menu;
             liveVersion.value = data.version;
@@ -98,6 +102,8 @@ async function refreshMenu() {
 let timer = null;
 onMounted(() => {
     write(menuKey, { version: props.version, menu: props.menu });
+    // Возврат «назад» после заказа восстанавливает старую страницу — обновляем сразу.
+    refreshMenu();
     timer = setInterval(refreshMenu, 60000);
     window.addEventListener('online', refreshMenu);
 });
@@ -303,6 +309,22 @@ async function submit() {
         </header>
 
         <main class="mx-auto flex max-w-xl flex-col gap-10 px-4 pt-6 pb-32">
+            <Link
+                v-if="liveOrderUrl"
+                :href="liveOrderUrl"
+                class="dish-card flex items-center gap-4 rounded-2xl bg-g-card px-5 py-4 transition active:scale-[0.99]"
+            >
+                <span class="flex flex-1 flex-col gap-0.5">
+                    <span class="text-[17px] font-semibold">{{
+                        t('guest.my_order')
+                    }}</span>
+                    <span class="text-[15px] text-g-muted">{{
+                        t('guest.my_order_hint')
+                    }}</span>
+                </span>
+                <span class="text-xl text-g-accent" aria-hidden="true">→</span>
+            </Link>
+
             <section
                 v-for="c in liveMenu"
                 :id="`cat-${c.id}`"

@@ -32,8 +32,11 @@ function deliveryAction(Delivery $d, string $action, array $data = [], ?SystemRo
 /** Кухня нажала «Готово» по всем позициям заказа. */
 function kitchenDone(Delivery $d): void
 {
-    test()->actingAs(staff(SystemRole::Cook))
-        ->post(route('kitchen.ready', [$d->order_id, 1]), ['station' => 'kitchen'])->assertSessionHasNoErrors();
+    test()->actingAs(staff(SystemRole::Cook));
+
+    foreach ($d->order->items()->get() as $item) {
+        test()->post(route('kitchen.ready', $item))->assertSessionHasNoErrors();
+    }
 }
 
 it('гость заказывает доставку на странице: попадает в базу, к сумме добавляется доставка', function () {

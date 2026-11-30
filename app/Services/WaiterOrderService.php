@@ -2,10 +2,12 @@
 
 namespace App\Services;
 
+use App\Enums\OrderEventType;
 use App\Enums\OrderItemStatus;
 use App\Enums\OrderSource;
 use App\Enums\OrderStatus;
 use App\Enums\Permission;
+use App\Enums\WaiterCallType;
 use App\Events\CashierQueueChanged;
 use App\Events\HallChanged;
 use App\Events\KitchenBoardChanged;
@@ -32,6 +34,7 @@ class WaiterOrderService
         private readonly ActionLogger $logger,
         private readonly Realtime $realtime,
         private readonly ShiftService $shifts,
+        private readonly OrderHistory $history,
     ) {}
 
     public function openTable(DiningTable $table, User $waiter): Order
@@ -57,6 +60,7 @@ class WaiterOrderService
                 'opened_at' => now(),
             ]);
 
+            $this->history->record($order, OrderEventType::Opened, ['table' => $table->number], $waiter);
             DB::afterCommit(fn () => $this->realtime->hallOf($order));
 
             return $order;
@@ -142,6 +146,7 @@ class WaiterOrderService
             $this->logger->log(ActionLogger::ITEM_REMOVED, $item, [
                 'order_id' => $order->id, 'name' => $item->name_ru, 'qty' => $item->quantity, 'reason' => $reason,
             ], $user);
+            $this->history->record($order, OrderEventType::ItemRemoved, ['items' => OrderHistory::items([$item]), 'reason' => $reason], $user);
         });
 
         if ($wasOnKitchen) {
@@ -175,6 +180,7 @@ class WaiterOrderService
             ]);
 
             $this->calculator->recalculate($order);
+            $this->history->record($order, OrderEventType::ItemsSent, ['items' => OrderHistory::items($drafts)], $waiter);
 
             return array_values($drafts->map(fn (OrderItem $i) => $i->station->value)->unique()->all());
         });
@@ -190,6 +196,7 @@ class WaiterOrderService
         $this->assertCanHandle($order, $waiter);
 
         $stations = DB::transaction(function () use ($order, $batch, $waiter) {
+            $this->orders->lock($order); // гость в этот момент может менять отправку
             $items = $this->orders->itemsOfBatch($order, $batch, OrderItemStatus::Pending);
 
             if ($items->isEmpty()) {
@@ -206,6 +213,7 @@ class WaiterOrderService
             }
 
             $this->calculator->recalculate($order);
+            $this->history->record($order, OrderEventType::QrConfirmed, ['items' => OrderHistory::items($items)], $waiter);
 
             return array_values($items->map(fn (OrderItem $i) => $i->station->value)->unique()->all());
         });
@@ -219,20 +227,23 @@ class WaiterOrderService
         $this->assertCanHandle($order, $waiter);
 
         DB::transaction(function () use ($order, $batch, $waiter) {
+            $this->orders->lock($order);
             $items = $this->orders->itemsOfBatch($order, $batch, OrderItemStatus::Pending);
 
             $order->items()->whereIn('id', $items->pluck('id'))->update([
                 'status' => OrderItemStatus::Removed->value,
-                'removed_reason' => 'qr_rejected',
+                'removed_reason' => OrderItem::REMOVED_QR_REJECTED,
                 'removed_by' => $waiter->id,
             ]);
 
             $this->logger->log(ActionLogger::QR_REJECTED, $order, ['batch' => $batch, 'items' => $items->count()], $waiter);
+            $this->history->record($order, OrderEventType::QrRejected, ['items' => OrderHistory::items($items)], $waiter);
 
             $left = $order->items()->where('status', '!=', OrderItemStatus::Removed->value)->exists();
 
             if (! $left) {
                 $order->forceFill(['status' => OrderStatus::Cancelled->value, 'closed_at' => now()])->save();
+                $this->history->record($order, OrderEventType::Cancelled, [], $waiter);
             }
         });
 
@@ -243,10 +254,14 @@ class WaiterOrderService
     {
         $this->assertCanHandle($order, $waiter);
 
+        $ready = $this->orders->itemsOfBatch($order, $batch, OrderItemStatus::Ready);
         $order->items()
-            ->where('batch', $batch)
-            ->where('status', OrderItemStatus::Ready->value)
+            ->whereIn('id', $ready->pluck('id'))
             ->update(['status' => OrderItemStatus::Served->value, 'served_at' => now()]);
+
+        if ($ready->isNotEmpty()) {
+            $this->history->record($order, OrderEventType::Served, ['items' => OrderHistory::items($ready)], $waiter);
+        }
 
         $this->realtime->hallOf($order);
     }
@@ -260,6 +275,9 @@ class WaiterOrderService
             'status' => OrderStatus::BillRequested->value,
             'bill_requested_at' => now(),
         ])->save();
+        $this->history->record($order, OrderEventType::BillRequested, [], $waiter);
+        $order->openCalls()->where('type', WaiterCallType::Bill->value)
+            ->update(['resolved_at' => now(), 'resolved_by' => $waiter->id]);
 
         $this->realtime->send(new CashierQueueChanged($order->id));
         $this->realtime->hallOf($order);
@@ -280,6 +298,9 @@ class WaiterOrderService
         $order->forceFill(['waiter_id' => $target->id])->save();
 
         $this->logger->log(ActionLogger::TABLE_TRANSFERRED, $order, ['from' => $from, 'to' => $target->id], $actor);
+        $this->history->record($order, OrderEventType::Transferred, [
+            'from' => $from !== null ? User::query()->whereKey($from)->value('name') : null, 'to' => $target->name,
+        ], $actor);
         $this->realtime->send(new WaiterAlert('transfer', $order->id, $order->table?->number, $target->id));
         $this->realtime->hallOf($order);
     }
@@ -315,6 +336,7 @@ class WaiterOrderService
             $order->forceFill(['dining_table_id' => $locked->id])->save();
 
             $this->logger->log(ActionLogger::TABLE_MOVED, $order, ['from' => $from, 'to' => $locked->number], $user);
+            $this->history->record($order, OrderEventType::Moved, ['from' => $from, 'to' => $locked->number], $user);
         });
 
         // Номер стола виден на кухне, в кассе и на схеме.

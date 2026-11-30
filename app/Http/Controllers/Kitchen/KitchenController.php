@@ -5,13 +5,12 @@ namespace App\Http\Controllers\Kitchen;
 use App\Enums\Permission;
 use App\Enums\Station;
 use App\Http\Controllers\Controller;
-use App\Models\Order;
+use App\Models\OrderItem;
 use App\Services\KitchenService;
 use App\Services\SettingsService;
 use App\Support\StopListScreen;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -42,11 +41,10 @@ class KitchenController extends Controller
         ]);
     }
 
-    public function ready(Request $request, Order $order, int $batch): RedirectResponse
+    /** «Готово» по одному блюду: остальные позиции заказа остаются в работе. */
+    public function ready(OrderItem $item): RedirectResponse
     {
-        $data = $request->validate(['station' => ['required', Rule::enum(Station::class)]]);
-
-        $this->kitchen->markReady($order, $batch, Station::from($data['station']));
+        $this->kitchen->markReady($item);
 
         return back();
     }

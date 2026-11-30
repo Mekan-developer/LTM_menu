@@ -55,7 +55,8 @@ class TableRepository
                 ->where('starts_at', '>=', now())
                 ->update(['dining_table_id' => null]);
 
-            $hasHistory = $table->orders()->exists()
+            // И заказы из корзины: пока они там, строка стола нужна.
+            $hasHistory = $table->orders()->withTrashed()->exists()
                 || Booking::query()->where('dining_table_id', $table->id)->exists();
 
             $hasHistory ? $table->delete() : $table->forceDelete();

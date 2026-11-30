@@ -4,6 +4,7 @@ import { Link, router, usePage } from '@inertiajs/vue3';
 import WaiterLayout from '@/Layouts/WaiterLayout.vue';
 import Btn from '@/Components/Btn.vue';
 import HallCanvas from '@/Components/Hall/HallCanvas.vue';
+import WaiterCallCard from '@/Components/WaiterCallCard.vue';
 import { useI18n } from '@/i18n';
 import { money, time } from '@/utils/format';
 import { useRealtime } from '@/composables/useRealtime';
@@ -74,8 +75,14 @@ useRealtime('waiters', 'waiter.alert', (payload) => {
             payload.waiter_id === me.value.id ||
             seeAll.value;
         if (!mine) return;
-        if (payload.type === 'qr_order') sound.newOrder();
-        else sound.ready();
+        if (['qr_order', 'qr_changed', 'call'].includes(payload.type))
+            sound.newOrder();
+        else if (
+            !['call_done', 'order_changed', 'order_deleted'].includes(
+                payload.type,
+            )
+        )
+            sound.ready();
     }
     reload();
 });
@@ -91,6 +98,9 @@ const cards = computed(() =>
             (batch) => ({
                 batch,
                 items: pending.filter((i) => i.batch === batch),
+                edited: pending.some(
+                    (i) => i.batch === batch && i.guest_edited,
+                ),
                 total: pending
                     .filter((i) => i.batch === batch)
                     .reduce((s, i) => s + i.total, 0),
@@ -99,7 +109,10 @@ const cards = computed(() =>
 
         let head = t('waiter.state_open');
         let tone = 'text-ink-2';
-        if (pending.length) {
+        if (o.calls?.length) {
+            head = t('waiter.state_call');
+            tone = 'text-accent';
+        } else if (pending.length) {
             head = t('waiter.state_qr');
             tone = 'text-accent';
         } else if (ready.length) {
@@ -138,10 +151,27 @@ const reject = (order, batch) =>
         { preserveScroll: true },
     );
 const openTable = (table) => router.post(route('waiter.open', table.id));
+
+// «Позвать официанта»: просьбы гостей — выше всего, в списке и на схеме.
+const calls = computed(() =>
+    props.orders.flatMap((order) =>
+        (order.calls ?? []).map((call) => ({ ...call, order })),
+    ),
+);
 </script>
 
 <template>
     <WaiterLayout :title="t('waiter.my_tables')">
+        <div v-if="calls.length" class="mb-3 flex flex-col gap-2.5">
+            <WaiterCallCard
+                v-for="c in calls"
+                :key="c.id"
+                :call="c"
+                :order="c.order"
+                linked
+            />
+        </div>
+
         <div
             v-if="halls.length"
             class="mb-3 grid grid-cols-2 overflow-hidden rounded-md border border-line text-sm"
@@ -211,6 +241,12 @@ const openTable = (table) => router.post(route('waiter.open', table.id));
                             time(b.items[0]?.sent_at ?? o.opened_at)
                         }}</span>
                     </div>
+                    <p
+                        v-if="b.edited"
+                        class="text-[13px] font-semibold text-accent"
+                    >
+                        {{ t('waiter.guest_changed') }}
+                    </p>
                     <p class="text-[15px] text-ink-2">
                         {{
                             b.items

@@ -6,6 +6,7 @@ import Btn from '@/Components/Btn.vue';
 import Badge from '@/Components/Badge.vue';
 import Modal from '@/Components/Modal.vue';
 import Icon from '@/Components/Icon.vue';
+import WaiterCallCard from '@/Components/WaiterCallCard.vue';
 import { useI18n } from '@/i18n';
 import { money } from '@/utils/format';
 import { useRealtime } from '@/composables/useRealtime';
@@ -193,6 +194,14 @@ const move = () =>
     );
 
 useRealtime('waiters', 'waiter.alert', (payload) => {
+    // Заказ удалили, пока он открыт на экране, — возвращаемся к столам.
+    if (
+        payload?.type === 'order_deleted' &&
+        payload.order_id === props.order.id
+    ) {
+        router.visit(route('waiter.index'));
+        return;
+    }
     if (!payload || payload.order_id === props.order.id)
         router.reload({ only: ['order'], preserveScroll: true });
 });
@@ -227,6 +236,13 @@ useRealtime('waiters', 'waiter.alert', (payload) => {
         </template>
 
         <div class="flex flex-col gap-3">
+            <WaiterCallCard
+                v-for="c in order.calls"
+                :key="c.id"
+                :call="c"
+                :order="order"
+            />
+
             <!-- Уже в заказе -->
             <section
                 v-if="order.items.length"
