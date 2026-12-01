@@ -1,0 +1,46 @@
+meta {
+  name: 422 — доставка без адреса
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{base_url}}/v1/orders
+  body: json
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  Accept-Language: {{lang}}
+  Authorization: Bearer {{token}}
+}
+
+body:json {
+  {
+    "request_id": "{{request_id}}",
+    "type": "delivery",
+    "name": "Тест Bruno",
+    "method": "cash",
+    "items": [
+      { "dish_id": {{dish_id}}, "quantity": 1, "price": {{dish_price}} }
+    ]
+  }
+}
+
+script:pre-request {
+  // Новый заказ — новый request_id. Его же повторяет запрос «Повтор того же заказа».
+  bru.setVar("request_id", "xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx".replace(/x/g, function() {
+    return Math.floor(Math.random() * 16).toString(16);
+  }));
+}
+
+tests {
+  test("статус 422", function() {
+    expect(res.getStatus()).to.equal(422);
+  });
+
+  test("ошибка у поля address", function() {
+    expect(res.getBody().errors).to.have.property("address");
+  });
+}

@@ -1,0 +1,27 @@
+meta {
+  name: Выйти
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{base_url}}/v1/auth/logout
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  Accept-Language: {{lang}}
+  Authorization: Bearer {{token}}
+}
+
+tests {
+  test("статус 204", function() {
+    expect(res.getStatus()).to.equal(204);
+  });
+}
+
+docs {
+  Токен перестаёт работать — для новых запросов войдите снова.
+}

@@ -19,6 +19,9 @@ use App\Models\Shift;
 use App\Models\StockDocument;
 use App\Models\User;
 use App\Services\SettingsService;
+use App\Services\Sms\AndroidSmsGateway;
+use App\Services\Sms\LogSmsGateway;
+use App\Services\Sms\SmsGateway;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
@@ -29,6 +32,7 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\ServiceProvider;
+use InvalidArgumentException;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -36,6 +40,17 @@ class AppServiceProvider extends ServiceProvider
     {
         // Настройки читаются один раз за запрос.
         $this->app->scoped(SettingsService::class);
+
+        $this->app->bind(SmsGateway::class, fn ($app) => match (config('sms.driver')) {
+            'android' => new AndroidSmsGateway(
+                config('sms.android.url'),
+                config('sms.android.username'),
+                config('sms.android.password'),
+                config('sms.android.timeout'),
+            ),
+            'log' => new LogSmsGateway($app->isProduction()),
+            default => throw new InvalidArgumentException('Неизвестный SMS_DRIVER: '.config('sms.driver')),
+        });
     }
 
     public function boot(): void
@@ -77,5 +92,12 @@ class AppServiceProvider extends ServiceProvider
             ->by($request->ip().'|'.$request->route('publicToken')));
         RateLimiter::for('guest-calls', fn (Request $request) => Limit::perMinute(6)
             ->by($request->ip().'|'.$request->route('publicToken')));
+
+        // Приложение клиента. У мобильного оператора за одним адресом много людей, поэтому лимиты
+        // по IP щедрые, а строгие — по клиенту. Отправку SMS ограничивает PhoneVerificationService.
+        RateLimiter::for('app-public', fn (Request $request) => Limit::perMinute(300)->by($request->ip()));
+        RateLimiter::for('app-auth', fn (Request $request) => Limit::perMinute(30)->by($request->ip()));
+        RateLimiter::for('app-guest', fn (Request $request) => Limit::perMinute(60)->by($request->user()->getAuthIdentifier()));
+        RateLimiter::for('app-orders', fn (Request $request) => Limit::perMinute(5)->by($request->user()->getAuthIdentifier()));
     }
 }

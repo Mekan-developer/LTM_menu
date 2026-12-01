@@ -1,10 +1,11 @@
 <script setup>
 import { onMounted, ref } from 'vue';
-import { Head, Link, router } from '@inertiajs/vue3';
+import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import FlashToast from '@/Components/FlashToast.vue';
 import Icon from '@/Components/Icon.vue';
 import { useI18n } from '@/i18n';
 import { useIdleLogout } from '@/composables/useIdleLogout';
+import { useNotifications } from '@/composables/useNotifications';
 import { useTheme } from '@/composables/useTheme';
 
 defineProps({ title: { type: String, default: '' } });
@@ -12,6 +13,10 @@ defineProps({ title: { type: String, default: '' } });
 const { t } = useI18n();
 const { warning, left } = useIdleLogout();
 const online = ref(true);
+
+// Открыт экран официанта — QR-заказы и вызовы в колокольчике считаются просмотренными.
+const { markRead } = useNotifications(usePage().props.auth.user?.id);
+onMounted(() => markRead({ section: 'waiter' }));
 
 // Ночная смена: по умолчанию тёмная тема, выбор запоминается на устройстве (useTheme).
 const { dark: night, toggleTheme } = useTheme({ preferDark: true });

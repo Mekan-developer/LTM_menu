@@ -19,7 +19,7 @@ class Order extends Model
     protected $fillable = [
         'public_token', 'dining_table_id', 'waiter_id', 'guest_id', 'source', 'channel', 'status', 'guest_comment',
         'discount_percent', 'subtotal', 'discount_amount', 'bonus_paid', 'delivery_fee', 'total', 'batch_counter',
-        'opened_at', 'bill_requested_at', 'paid_at', 'closed_at', 'deleted_by', 'delete_reason',
+        'opened_at', 'bill_requested_at', 'paid_at', 'closed_at', 'deleted_by', 'delete_reason', 'client_request_id',
     ];
 
     /** Совпадают с DEFAULT в миграции: после create() суммы и счётчик уже не null. */

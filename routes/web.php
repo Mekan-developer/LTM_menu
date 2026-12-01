@@ -28,6 +28,7 @@ use App\Http\Controllers\Reviews\ReviewController;
 use App\Http\Controllers\Shifts\MyShiftsController;
 use App\Http\Controllers\Shifts\ShiftController;
 use App\Http\Controllers\Staff\ActionLogController;
+use App\Http\Controllers\Staff\NotificationController;
 use App\Http\Controllers\Staff\RoleController;
 use App\Http\Controllers\Staff\SettingsController;
 use App\Http\Controllers\Staff\UserController;
@@ -165,6 +166,10 @@ Route::middleware('auth')->group(function () {
         Route::put('/{shift}', [ShiftController::class, 'update'])->name('update');
         Route::delete('/{shift}', [ShiftController::class, 'destroy'])->name('destroy');
     });
+    // Колокольчик: у каждого сотрудника свои уведомления
+    Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::post('/notifications/read', [NotificationController::class, 'read'])->name('notifications.read');
+
     // Свой график видит каждый сотрудник
     Route::get('/my-shifts', MyShiftsController::class)->name('my-shifts');
 

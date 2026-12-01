@@ -1,4 +1,5 @@
 <script setup>
+import DeliveryAddress from '@/Components/DeliveryAddress.vue';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { router, useForm } from '@inertiajs/vue3';
 import axios from 'axios';
@@ -303,9 +304,11 @@ function save() {
                                         class="font-mono text-ink-2 hover:underline"
                                         >{{ phone(d.phone) }}</a
                                     ><span class="text-xs text-ink-3">{{
-                                        d.source === 'online'
-                                            ? t('delivery.from_guest')
-                                            : t('delivery.by_phone')
+                                        d.source === 'app'
+                                            ? t('delivery.from_app')
+                                            : d.source === 'online'
+                                              ? t('delivery.from_guest')
+                                              : t('delivery.by_phone')
                                     }}</span></span
                                 >
                                 <span
@@ -317,6 +320,7 @@ function save() {
                                         class="mt-0.5 shrink-0"
                                     />{{ d.address }}</span
                                 >
+                                <DeliveryAddress :delivery="d" />
                                 <span
                                     v-if="d.comment"
                                     class="text-xs text-ink-3 italic"

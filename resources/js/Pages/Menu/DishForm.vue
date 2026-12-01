@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onUnmounted, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useFirstError } from '@/composables/useFirstError';
 import { useForm } from '@inertiajs/vue3';
 import AdminLayout from '@/Layouts/AdminLayout.vue';
@@ -12,19 +12,17 @@ import { money } from '@/utils/format';
 import Select from '@/Components/Select.vue';
 import Textarea from '@/Components/Textarea.vue';
 import MoneyInput from '@/Components/MoneyInput.vue';
+import DishPhotos from '@/Components/Menu/DishPhotos.vue';
 
 const props = defineProps({
     dish: { type: Object, default: null },
     categories: { type: Array, default: () => [] },
     stations: { type: Array, default: () => ['kitchen', 'bar'] },
+    maxPhotos: { type: Number, default: 10 },
 });
 
 const { t, loc } = useI18n();
 const editing = computed(() => props.dish !== null);
-
-// Те же ограничения, что в DishRequest.
-const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-const PHOTO_MAX_BYTES = 8192 * 1024;
 
 const plainPrice = (minor) => money(minor).replace(/\s/g, '');
 
@@ -46,8 +44,9 @@ const form = useForm({
     sale_until: props.dish?.sale_until ?? '',
     station: props.dish?.station ?? 'kitchen',
     is_active: props.dish?.is_active ?? true,
-    photo: null,
-    remove_photo: false,
+    photos: [],
+    removed_photos: [],
+    photo_order: [],
 });
 
 // Акция: галочка раскрывает поля; без галочки акционная цена не отправляется.
@@ -63,66 +62,30 @@ function toggleSale(on) {
     }
 }
 
-// Фото: preview — то, что увидит пользователь (новый файл или сохранённое фото).
-const fileInput = ref(null);
-const preview = ref(props.dish?.photo_url ?? null);
-const dragging = ref(false);
-const photoRejected = ref(null); // ключ перевода
-const photoError = computed(() =>
-    photoRejected.value ? t(photoRejected.value) : form.errors.photo,
+// Фото по порядку, первое — главное.
+const photoItems = ref(
+    (props.dish?.photos ?? []).map((p) => ({
+        key: `saved-${p.id}`,
+        id: p.id,
+        url: p.url,
+    })),
 );
-let objectUrl = null;
+const removedPhotos = ref([]);
+const photosBusy = ref(false);
+const photoError = computed(
+    () =>
+        Object.entries(form.errors).find(([key]) =>
+            key.startsWith('photos'),
+        )?.[1] ?? null,
+);
 
-function releaseObjectUrl() {
-    if (objectUrl) URL.revokeObjectURL(objectUrl);
-    objectUrl = null;
-}
-onUnmounted(releaseObjectUrl);
-
-function selectPhoto(file) {
-    if (!file || form.processing) return;
-
-    form.clearErrors('photo');
-
-    if (!PHOTO_TYPES.includes(file.type)) {
-        photoRejected.value = 'menu.photo_type_error';
-        return;
-    }
-    if (file.size > PHOTO_MAX_BYTES) {
-        photoRejected.value = 'menu.photo_size_error';
-        return;
-    }
-
-    photoRejected.value = null;
-    releaseObjectUrl();
-    objectUrl = URL.createObjectURL(file);
-    form.photo = file;
-    form.remove_photo = false;
-    preview.value = objectUrl;
-}
-
-function onPhoto(e) {
-    selectPhoto(e.target.files?.[0]);
-    // Иначе повторный выбор того же файла не вызовет change.
-    e.target.value = '';
-}
-
-function onDrop(e) {
-    dragging.value = false;
-    selectPhoto(e.dataTransfer?.files?.[0]);
-}
-
-function onDragLeave(e) {
-    if (!e.currentTarget.contains(e.relatedTarget)) dragging.value = false;
-}
-
-function clearPhoto() {
-    releaseObjectUrl();
-    photoRejected.value = null;
-    form.clearErrors('photo');
-    form.photo = null;
-    form.remove_photo = true;
-    preview.value = null;
+// Новые файлы и общий порядок: id сохранённого фото или «new:номер» нового.
+function photoFields() {
+    const photos = [];
+    const photo_order = photoItems.value.map((item) =>
+        item.file ? `new:${photos.push(item.file) - 1}` : String(item.id),
+    );
+    return { photos, photo_order, removed_photos: removedPhotos.value };
 }
 
 // Флаг ставим сразу, чтобы второй клик или Enter не отправили форму ещё раз.
@@ -131,8 +94,9 @@ const formElement = ref(null);
 const showFirstError = useFirstError(formElement);
 
 function submit() {
-    if (saving.value) return;
+    if (saving.value || photosBusy.value) return;
     saving.value = true;
+    form.clearErrors();
 
     const options = {
         forceFormData: true,
@@ -142,14 +106,16 @@ function submit() {
         },
     };
 
-    if (editing.value) {
-        form.transform((d) => ({ ...d, _method: 'put' })).post(
-            route('menu.dishes.update', props.dish.id),
-            options,
-        );
-    } else {
-        form.post(route('menu.dishes.store'), options);
-    }
+    form.transform((d) => ({
+        ...d,
+        ...photoFields(),
+        ...(editing.value ? { _method: 'put' } : {}),
+    })).post(
+        editing.value
+            ? route('menu.dishes.update', props.dish.id)
+            : route('menu.dishes.store'),
+        options,
+    );
 }
 
 const heading = 'text-[15px] font-semibold';
@@ -438,104 +404,16 @@ const block = 'flex flex-col gap-4 border-t border-line pt-5';
                 <section
                     class="flex min-w-0 flex-[1_1_260px] flex-col rounded-lg border border-line bg-surface p-5"
                     aria-labelledby="d-photo"
-                    @dragover.prevent="dragging = true"
-                    @dragleave="onDragLeave"
-                    @drop.prevent="onDrop"
                 >
                     <!-- Когда колонка переносится под форму, фото не растягивается на всю ширину. -->
-                    <div class="mx-auto flex w-full max-w-md flex-col gap-3">
-                        <h2 id="d-photo" :class="heading">
-                            {{ t('menu.photo') }}
-                        </h2>
-                        <input
-                            ref="fileInput"
-                            type="file"
-                            :accept="PHOTO_TYPES.join(',')"
-                            class="hidden"
-                            @change="onPhoto"
-                        />
-
-                        <template v-if="preview">
-                            <img
-                                :src="preview"
-                                :alt="t('menu.photo')"
-                                class="aspect-[4/3] w-full rounded-md border object-cover"
-                                :class="
-                                    dragging
-                                        ? 'border-brand ring-1 ring-brand'
-                                        : 'border-line'
-                                "
-                            />
-                            <p
-                                v-if="form.photo"
-                                class="truncate text-xs text-ink-2"
-                                :title="form.photo.name"
-                            >
-                                {{ form.photo.name }}
-                            </p>
-                            <div class="flex flex-wrap gap-2">
-                                <Btn
-                                    variant="secondary"
-                                    class="flex-1"
-                                    :data-invalid="!!photoError"
-                                    :disabled="form.processing"
-                                    @click="fileInput.click()"
-                                >
-                                    <Icon name="upload" :size="16" />
-                                    {{ t('menu.replace_photo') }}
-                                </Btn>
-                                <Btn
-                                    variant="danger"
-                                    class="flex-1"
-                                    :disabled="form.processing"
-                                    @click="clearPhoto"
-                                >
-                                    <Icon name="trash" :size="16" />
-                                    {{ t('menu.remove_photo') }}
-                                </Btn>
-                            </div>
-                        </template>
-
-                        <button
-                            v-else
-                            type="button"
-                            class="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 rounded-md border border-dashed px-4 text-center transition-colors duration-[120ms]"
-                            :class="[
-                                dragging
-                                    ? 'border-brand bg-brand-soft'
-                                    : photoError
-                                      ? 'border-danger bg-danger-soft'
-                                      : 'border-ink-3 hover:border-brand hover:bg-surface-2',
-                            ]"
-                            :data-invalid="!!photoError"
-                            :disabled="form.processing"
-                            @click="fileInput.click()"
-                        >
-                            <span
-                                class="flex size-11 items-center justify-center rounded-full bg-brand-soft text-brand"
-                            >
-                                <Icon name="upload" :size="22" />
-                            </span>
-                            <span class="text-sm font-semibold">{{
-                                t('menu.choose_photo')
-                            }}</span>
-                            <span
-                                class="text-xs text-ink-3 pointer-coarse:hidden"
-                                >{{ t('menu.drop_photo') }}</span
-                            >
-                        </button>
-
-                        <p
-                            v-if="photoError"
-                            class="text-xs text-danger"
-                            role="alert"
-                        >
-                            {{ photoError }}
-                        </p>
-                        <p class="text-xs text-ink-3">
-                            {{ t('menu.photo_hint') }}
-                        </p>
-                    </div>
+                    <DishPhotos
+                        v-model:items="photoItems"
+                        v-model:removed="removedPhotos"
+                        v-model:busy="photosBusy"
+                        :max="maxPhotos"
+                        :error="photoError"
+                        :disabled="form.processing"
+                    />
                 </section>
             </div>
 
@@ -543,7 +421,13 @@ const block = 'flex flex-col gap-4 border-t border-line pt-5';
                 <Btn variant="ghost" size="lg" :href="route('menu.index')">{{
                     t('common.cancel')
                 }}</Btn>
-                <Btn type="submit" size="lg" class="min-w-36" :loading="saving">
+                <Btn
+                    type="submit"
+                    size="lg"
+                    class="min-w-36"
+                    :loading="saving"
+                    :disabled="photosBusy"
+                >
                     {{ t('common.save') }}
                 </Btn>
             </div>

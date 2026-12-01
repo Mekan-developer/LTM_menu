@@ -3,15 +3,18 @@
 namespace App\Models;
 
 use Database\Factories\GuestFactory;
+use Illuminate\Auth\Authenticatable;
+use Illuminate\Contracts\Auth\Authenticatable as AuthenticatableContract;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Laravel\Sanctum\HasApiTokens;
 
-/** Гость (ТЗ 2.1): один номер телефона — один гость. */
-class Guest extends Model
+/** Гость (ТЗ 2.1): один номер телефона — один гость. В приложении входит по SMS-коду и получает токен. */
+class Guest extends Model implements AuthenticatableContract
 {
     /** @use HasFactory<GuestFactory> */
-    use HasFactory;
+    use Authenticatable, HasApiTokens, HasFactory;
 
     protected $fillable = ['name', 'phone', 'birthday', 'address', 'comment', 'source', 'created_by'];
 

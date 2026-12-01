@@ -1,0 +1,37 @@
+meta {
+  name: 422 — неверный код
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{base_url}}/v1/auth/verify
+  body: json
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  Accept-Language: {{lang}}
+}
+
+body:json {
+  {
+    "phone": "+99360000000",
+    "code": "00000"
+  }
+}
+
+tests {
+  test("статус 422", function() {
+    expect(res.getStatus()).to.equal(422);
+  });
+
+  test("ошибка у поля code", function() {
+    expect(res.getBody().errors).to.have.property("code");
+  });
+}
+
+docs {
+  Номер намеренно другой, чтобы не тратить попытки ввода настоящего кода.
+}

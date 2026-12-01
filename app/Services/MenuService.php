@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Jobs\ConvertDishPhotoToWebp;
 use App\Models\Category;
 use App\Models\Dish;
+use App\Models\DishPhoto;
 use App\Repositories\MenuRepository;
 use App\Support\Money;
 use Illuminate\Http\UploadedFile;
@@ -33,27 +34,36 @@ class MenuService
     public function deleteCategory(Category $category): void
     {
         DB::transaction(function () use ($category) {
-            $category->load('dishes:id,category_id,photo_path');
-            $category->dishes->each(fn (Dish $d) => $this->deletePhoto($d->photo_path));
+            $category->load('dishes.photos');
+            $category->dishes->each(fn (Dish $d) => $d->photos->each(fn (DishPhoto $p) => $this->deleteFile($p->path)));
             $category->stopEntry()->delete();
             $category->delete();
         });
     }
 
-    /** @param array<string, mixed> $data */
-    public function createDish(array $data, ?UploadedFile $photo): Dish
+    /**
+     * @param  array<string, mixed>  $data
+     * @param  array<int, UploadedFile>  $photos
+     * @param  list<string>  $photoOrder
+     */
+    public function createDish(array $data, array $photos = [], array $photoOrder = []): Dish
     {
         $data = $this->normalizePrices($data);
         $data['sort'] = $this->menu->nextDishSort((int) $data['category_id']);
 
         $dish = $this->menu->createDish($data);
-        $this->queuePhoto($dish, $photo);
+        $this->syncPhotos($dish, $photos, [], $photoOrder);
 
         return $dish;
     }
 
-    /** @param array<string, mixed> $data */
-    public function updateDish(Dish $dish, array $data, ?UploadedFile $photo, bool $removePhoto): Dish
+    /**
+     * @param  array<string, mixed>  $data
+     * @param  array<int, UploadedFile>  $photos  новые фото
+     * @param  list<int>  $removedPhotoIds
+     * @param  list<string>  $photoOrder
+     */
+    public function updateDish(Dish $dish, array $data, array $photos = [], array $removedPhotoIds = [], array $photoOrder = []): Dish
     {
         $oldPrice = $dish->price;
         $oldSale = $this->saleSnapshot($dish);
@@ -69,40 +79,59 @@ class MenuService
             $this->logger->log(ActionLogger::SALE_CHANGED, $dish, ['old' => $oldSale, 'new' => $this->saleSnapshot($dish), 'name' => $dish->name_ru]);
         }
 
-        if ($removePhoto && $dish->photo_path) {
-            $this->deletePhoto($dish->photo_path);
-            $this->menu->updateDish($dish, ['photo_path' => null]);
-        }
-
-        $this->queuePhoto($dish, $photo);
+        $this->syncPhotos($dish, $photos, $removedPhotoIds, $photoOrder);
 
         return $dish;
     }
 
     public function deleteDish(Dish $dish): void
     {
-        $this->deletePhoto($dish->photo_path);
+        $dish->photos()->get()->each(fn (DishPhoto $p) => $this->deleteFile($p->path));
         $dish->stopEntry()->delete();
         $dish->delete();
     }
 
-    /** Фото конвертируется в WebP в очереди: исходник кладём во временную папку. */
-    private function queuePhoto(Dish $dish, ?UploadedFile $photo): void
+    /**
+     * Убрать отмеченные фото, добавить новые и расставить по порядку. Новые конвертируются
+     * в WebP в очереди: исходники кладём во временную папку.
+     *
+     * @param  array<int, UploadedFile>  $photos
+     * @param  list<int>  $removedIds  чужие id не трогаются
+     * @param  list<string>  $order  «id» или «new:номер»; не названные остаются в конце
+     */
+    private function syncPhotos(Dish $dish, array $photos, array $removedIds, array $order): void
     {
-        if ($photo === null) {
-            return;
+        $dish->photos()->whereKey($removedIds)->get()->each(function (DishPhoto $photo) {
+            $this->deleteFile($photo->path);
+            $photo->delete();
+        });
+
+        $byToken = $dish->photos()->get()->keyBy(fn (DishPhoto $p) => (string) $p->id)->all();
+        $queued = [];
+
+        foreach ($photos as $index => $file) {
+            $tmp = $file->store('dishes/tmp', 'local');
+
+            if ($tmp === false) {
+                throw new \RuntimeException('Could not store the uploaded dish photo');
+            }
+
+            $photo = $dish->photos()->create(['sort' => count($byToken)]);
+            $byToken["new:{$index}"] = $photo;
+            $queued[] = [$photo->id, $tmp];
         }
 
-        $tmp = $photo->store('dishes/tmp', 'local');
+        collect($order)->map(fn (string $token) => $byToken[$token] ?? null)->filter()
+            ->concat(array_values($byToken))
+            ->unique('id')->values()
+            ->each(fn (DishPhoto $photo, int $sort) => $photo->update(['sort' => $sort]));
 
-        if ($tmp === false) {
-            throw new \RuntimeException('Could not store the uploaded dish photo');
+        foreach ($queued as [$id, $tmp]) {
+            ConvertDishPhotoToWebp::dispatch($id, $tmp);
         }
-
-        ConvertDishPhotoToWebp::dispatch($dish->id, $tmp);
     }
 
-    private function deletePhoto(?string $path): void
+    private function deleteFile(?string $path): void
     {
         if ($path) {
             Storage::disk('public')->delete($path);

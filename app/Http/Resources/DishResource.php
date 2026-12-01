@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\Dish;
+use App\Models\DishPhoto;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -29,6 +30,8 @@ class DishResource extends JsonResource
             'current_price' => $this->currentPrice(),
             'station' => $this->station->value,
             'photo_url' => $this->photoUrl(),
+            // url = null — снимок ещё конвертируется.
+            'photos' => $this->photos->map(fn (DishPhoto $p) => ['id' => $p->id, 'url' => $p->url()])->values()->all(),
             'is_active' => $this->is_active,
             'stopped' => $this->relationLoaded('stopEntry') && $this->stopEntry !== null
                 && ($this->stopEntry->mode->value === 'manual' || $this->stopEntry->until?->isFuture()),

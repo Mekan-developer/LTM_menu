@@ -215,7 +215,22 @@ return [
         'too_long' => 'Döwür 3 aýdan köp bolmaly däl.',
         'pick_weekdays' => 'Hepdäniň günlerini saýlaň.',
     ],
+    'dish_photos' => [
+        'too_many' => 'Naharyň iň köp :max suraty bolup biler.',
+    ],
+    'app' => [
+        'sms_code' => 'Giriş kody: :code',
+        'code_wait' => 'Täze kody :seconds sekuntdan soň sorap bolýar.',
+        'code_daily_limit' => 'Bu belgä gaty köp kod iberildi. Soňrak synanyşyň ýa-da restorana jaň ediň.',
+        'code_busy' => 'Häzir SMS iberip bolmaýar. Soňrak synanyşyň ýa-da restorana jaň ediň.',
+        'code_invalid' => 'Kod nädogry ýa-da möhleti geçdi. Täze kod soraň.',
+    ],
     'delivery' => [
+        'closed_now' => 'Sargytlar :from — :until aralygynda kabul edilýär',
+        'online_off' => 'Häzir internet arkaly sargyt kabul edilmeýär. Restorana jaň ediň.',
+        'order_removed' => 'Bu sargyt pozuldy. Täze sargyt ediň.',
+        'guest_cannot_cancel' => 'Sargyt eýýäm kabul edildi. Ýatyrmak üçin restorana jaň ediň.',
+        'cancelled_by_guest' => 'Müşderi ýatyrdy',
         'created' => '№:n sargyt kabul edildi',
         'saved' => 'Sargyt täzelendi',
         'delivered' => 'Sargyt eltildi',

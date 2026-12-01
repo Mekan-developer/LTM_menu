@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\GuestEventType;
 use App\Enums\OrderEventType;
 use App\Enums\WaiterCallType;
 use App\Events\WaiterAlert;
@@ -21,6 +22,7 @@ class WaiterCallService
         private readonly WaiterOrderService $waiterOrders,
         private readonly Realtime $realtime,
         private readonly OrderHistory $history,
+        private readonly StaffNotificationService $notifications,
     ) {}
 
     /**
@@ -31,7 +33,7 @@ class WaiterCallService
     {
         abort_unless($order->isHall(), 404);
 
-        DB::transaction(function () use ($order, $type, $comment) {
+        $isNew = DB::transaction(function () use ($order, $type, $comment) {
             $locked = $this->orders->lock($order);
 
             if (! $locked->isActive()) {
@@ -43,9 +45,18 @@ class WaiterCallService
 
             $call->fill(['comment' => $comment])->save();
             $this->history->record($locked, OrderEventType::WaiterCalled, ['call' => $type->value, 'comment' => $comment], byGuest: true);
+
+            return $call->wasRecentlyCreated;
         });
 
         $this->alert('call', $order);
+
+        // Повторное нажатие не плодит записи в колокольчике.
+        if ($isNew) {
+            $this->notifications->notify(GuestEventType::WaiterCalled, [
+                'order_id' => $order->id, 'table' => $order->table?->number, 'call' => $type->value, 'comment' => $comment,
+            ]);
+        }
     }
 
     /** Официант выполнил просьбу гостя. */

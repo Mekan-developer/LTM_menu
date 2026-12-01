@@ -1,0 +1,50 @@
+meta {
+  name: Меню
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{base_url}}/v1/menu
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  Accept-Language: {{lang}}
+}
+
+script:post-response {
+  // Первое блюдо меню — в {{dish_id}} и {{dish_price}}: из них собирается тестовый заказ.
+  if (res.getStatus() === 200) {
+    const dish = res.getBody().menu[0].dishes[0];
+    bru.setEnvVar("dish_id", dish.id);
+    bru.setEnvVar("dish_price", dish.price);
+  }
+}
+
+tests {
+  test("статус 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("в меню есть блюда", function() {
+    expect(res.getBody().menu[0].dishes.length).to.be.above(0);
+  });
+
+  test("фото блюда — список, главное первым", function() {
+    const dish = res.getBody().menu[0].dishes[0];
+    expect(dish.photos).to.be.an("array");
+    expect(dish.photo_url).to.equal(dish.photos.length ? dish.photos[0] : null);
+  });
+
+  test("есть картинка для блюд без фото", function() {
+    expect(res.getBody().logo).to.match(/assets\/icons\/logo\.webp$/);
+  });
+}
+
+docs {
+  Вход не нужен. Запустите перед оформлением заказа: запрос запоминает блюдо и его цену.
+  logo — картинка по умолчанию для блюд, у которых photo_url = null.
+}

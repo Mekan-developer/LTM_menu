@@ -12,16 +12,17 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphOne;
-use Illuminate\Support\Facades\Storage;
 
 class Dish extends Model
 {
     /** @use HasFactory<DishFactory> */
     use HasFactory, HasLocalizedName;
 
+    public const MAX_PHOTOS = 10;
+
     protected $fillable = [
         'category_id', 'kind', 'name_tm', 'name_ru', 'description_tm', 'description_ru',
-        'weight', 'price', 'sale_price', 'sale_from', 'sale_until', 'station', 'photo_path', 'is_active', 'sort',
+        'weight', 'price', 'sale_price', 'sale_from', 'sale_until', 'station', 'is_active', 'sort',
     ];
 
     protected $attributes = [
@@ -83,9 +84,30 @@ class Dish extends Model
         return $this->morphOne(StopListEntry::class, 'stoppable');
     }
 
+    /**
+     * Фото по порядку, первое — главное.
+     *
+     * @return HasMany<DishPhoto, $this>
+     */
+    public function photos(): HasMany
+    {
+        return $this->hasMany(DishPhoto::class)->orderBy('sort')->orderBy('id');
+    }
+
+    /**
+     * Ссылки на готовые фото. Связь photos должна быть загружена заранее.
+     *
+     * @return list<string>
+     */
+    public function photoUrls(): array
+    {
+        return array_values($this->photos->map(fn (DishPhoto $p) => $p->url())->filter()->all());
+    }
+
+    /** Главное фото. */
     public function photoUrl(): ?string
     {
-        return $this->photo_path ? Storage::disk('public')->url($this->photo_path) : null;
+        return $this->photoUrls()[0] ?? null;
     }
 
     public function localizedDescription(?string $locale = null): ?string

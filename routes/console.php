@@ -1,9 +1,11 @@
 <?php
 
 use App\Enums\SystemRole;
+use App\Models\PhoneVerificationCode;
 use App\Models\User;
 use App\Services\BackupService;
 use App\Services\OrderLifecycleService;
+use App\Services\StaffNotificationService;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schedule;
@@ -79,6 +81,14 @@ Artisan::command('crm:orders-purge', function (OrderLifecycleService $orders) {
 
     return 0;
 })->purpose('Окончательно удалить старые заказы из корзины');
+
+// Старые SMS-коды входа в приложение (лимиты отправки считаются не дольше суток).
+Schedule::command('model:prune', ['--model' => [PhoneVerificationCode::class]])->daily();
+
+// Уведомления сотрудникам старше месяца больше не нужны.
+Schedule::call(fn (StaffNotificationService $notifications) => $notifications->prune())
+    ->name('prune-staff-notifications')
+    ->daily();
 
 Schedule::command('crm:orders-purge')
     ->dailyAt('04:00')

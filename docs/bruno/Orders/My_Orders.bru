@@ -1,0 +1,32 @@
+meta {
+  name: Мои заказы
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{base_url}}/v1/orders?page=1
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  Accept-Language: {{lang}}
+  Authorization: Bearer {{token}}
+}
+
+tests {
+  test("статус 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("список с постраничной разбивкой", function() {
+    expect(res.getBody().data).to.be.an("array");
+    expect(res.getBody().meta).to.have.property("current_page");
+  });
+}
+
+docs {
+  Только свои доставки и самовывозы, новые сверху, по 20 на страницу.
+}

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\GuestEventType;
 use App\Events\LowReviewReceived;
 use App\Models\Order;
 use App\Models\Review;
@@ -19,6 +20,7 @@ class ReviewService
         private readonly ReviewRepository $reviews,
         private readonly SettingsService $settings,
         private readonly Realtime $realtime,
+        private readonly StaffNotificationService $notifications,
     ) {}
 
     public function enabled(): bool
@@ -63,9 +65,13 @@ class ReviewService
             'submitted_at' => now(),
         ])->save();
 
+        $review->loadMissing('order.table');
+        $table = $review->order?->table?->number;
+
         if ($review->isLow()) {
-            $review->loadMissing('order.table');
-            $this->realtime->send(new LowReviewReceived($review->id, $rating, $review->order?->table?->number));
+            $this->realtime->send(new LowReviewReceived($review->id, $rating, $table));
         }
+
+        $this->notifications->notify(GuestEventType::ReviewLeft, ['rating' => $rating, 'table' => $table]);
     }
 }

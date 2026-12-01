@@ -1,0 +1,33 @@
+meta {
+  name: Настройки доставки
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{base_url}}/v1/config
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  Accept-Language: {{lang}}
+}
+
+tests {
+  test("статус 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("есть цена доставки и часы работы", function() {
+    const delivery = res.getBody().delivery;
+    expect(delivery.fee).to.be.a("number");
+    expect(delivery).to.have.property("is_open");
+  });
+}
+
+docs {
+  Вход не нужен. Заказ можно оформить, только если delivery.enabled и delivery.is_open равны true.
+  Суммы — в тенге: 100 = 1 TMT.
+}

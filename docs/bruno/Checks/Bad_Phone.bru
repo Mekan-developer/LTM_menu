@@ -1,0 +1,32 @@
+meta {
+  name: 422 — номер не из Туркменистана
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{base_url}}/v1/auth/code
+  body: json
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  Accept-Language: {{lang}}
+}
+
+body:json {
+  {
+    "phone": "+79991234567"
+  }
+}
+
+tests {
+  test("статус 422", function() {
+    expect(res.getStatus()).to.equal(422);
+  });
+
+  test("ошибка у поля phone", function() {
+    expect(res.getBody().errors).to.have.property("phone");
+  });
+}

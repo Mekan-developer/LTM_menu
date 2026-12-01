@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\DeliveryStatus;
+use App\Enums\GuestEventType;
 use App\Enums\OrderChannel;
 use App\Enums\OrderEventType;
 use App\Enums\OrderItemStatus;
@@ -16,12 +17,15 @@ use App\Events\KitchenBoardChanged;
 use App\Exceptions\CartChangedException;
 use App\Models\Delivery;
 use App\Models\Dish;
+use App\Models\Guest;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\User;
 use App\Repositories\DeliveryRepository;
 use App\Repositories\MenuRepository;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -45,13 +49,15 @@ class DeliveryService
         private readonly Realtime $realtime,
         private readonly ShiftService $shifts,
         private readonly OrderHistory $history,
+        private readonly StaffNotificationService $notifications,
     ) {}
 
     /**
-     * Новый заказ: со страницы для гостей (статус «новый», цены сверяются с меню гостя)
-     * или по звонку (сразу «принят»). Гость попадает в базу гостей по телефону (ТЗ 2.1).
+     * Новый заказ: со страницы для гостей или из приложения (статус «новый», цены сверяются с меню гостя,
+     * действуют часы приёма заказов) или по звонку (сразу «принят»). Гость попадает в базу по телефону (ТЗ 2.1).
      *
-     * @param  array<string, mixed>  $data  type, name, phone, address, method, comment, items[], delivery_fee — из DeliveryRequest
+     * @param  array<string, mixed>  $data  type, name, phone, address, method, comment, items[], delivery_fee — из DeliveryRequest;
+     *                                      из приложения ещё request_id, подробности адреса и change_from
      */
     public function create(array $data, OrderSource $source, ?User $user = null): Order
     {
@@ -59,7 +65,13 @@ class DeliveryService
         $items = $data['items'];
         $name = trim((string) $data['name']);
         $channel = OrderChannel::from((string) $data['type']);
-        $dishes = $this->dishesFor($items, checkPrices: $source === OrderSource::Online);
+        $fromGuest = $source->isFromGuest();
+
+        if ($fromGuest && ! $this->isOpenNow()) {
+            throw ValidationException::withMessages(['order' => __('crm.delivery.closed_now', $this->workingHours())]);
+        }
+
+        $dishes = $this->dishesFor($items, checkPrices: $fromGuest);
         $guest = $this->guests->findOrCreateByPhone((string) $data['phone'], $name, 'order', $user);
         $address = $channel === OrderChannel::Delivery ? trim((string) ($data['address'] ?? '')) : null;
 
@@ -71,9 +83,14 @@ class DeliveryService
         $fee = $channel === OrderChannel::Delivery
             ? (int) ($data['delivery_fee'] ?? $this->settings->get('delivery_fee'))
             : 0;
-        $byPhone = $source !== OrderSource::Online;
+        $byPhone = ! $fromGuest;
+        // Подъезд, этаж и точка на карте нужны только курьеру; сдача — только при оплате наличными.
+        $details = Arr::only($data, [
+            ...($channel === OrderChannel::Delivery ? ['entrance', 'floor', 'apartment', 'landmark', 'latitude', 'longitude'] : []),
+            ...($data['method'] === PaymentMethod::Cash->value ? ['change_from'] : []),
+        ]);
 
-        $order = DB::transaction(function () use ($data, $items, $name, $channel, $source, $dishes, $guest, $address, $fee, $byPhone, $user) {
+        $order = DB::transaction(function () use ($data, $items, $name, $channel, $source, $dishes, $guest, $address, $fee, $byPhone, $details, $user) {
             $order = Order::create([
                 'public_token' => Str::lower(Str::random(32)),
                 'guest_id' => $guest->id,
@@ -83,6 +100,7 @@ class DeliveryService
                 'guest_comment' => filled($data['comment'] ?? null) ? trim((string) $data['comment']) : null,
                 'delivery_fee' => $fee,
                 'opened_at' => now(),
+                'client_request_id' => $data['request_id'] ?? null,
             ]);
 
             foreach ($items as $line) {
@@ -109,6 +127,7 @@ class DeliveryService
                 'planned_method' => PaymentMethod::from((string) $data['method'])->value,
                 'created_by' => $user?->id,
                 'accepted_at' => $byPhone ? now() : null,
+                ...$details,
             ]);
 
             $this->history->record($order, OrderEventType::Opened, [
@@ -120,10 +139,71 @@ class DeliveryService
 
         $this->notify($order, DeliveryStatus::New);
 
+        // Заказ по звонку сотрудник вводит сам — о нём сообщать некому.
+        if ($fromGuest) {
+            $this->notifications->notify(GuestEventType::DeliveryOrdered, [
+                'order_id' => $order->id, 'name' => $name, 'total' => $order->total,
+                'channel' => $channel->value, 'source' => $source->value,
+            ]);
+        }
+
         return $order;
     }
 
-    /** Администратор принял заказ гостя со страницы. */
+    /**
+     * Заказ из приложения. Приложение повторяет запрос, если связь оборвалась, поэтому
+     * по тому же request_id второй заказ не создаётся — возвращается первый.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{0: Order, 1: bool} заказ и создан ли он этим запросом
+     */
+    public function createFromApp(array $data, Guest $guest): array
+    {
+        $requestId = (string) $data['request_id'];
+        $existing = $this->deliveries->orderByRequestId($guest, $requestId);
+
+        if ($existing === null) {
+            try {
+                return [$this->create([...$data, 'phone' => $guest->phone], OrderSource::App), true];
+            } catch (UniqueConstraintViolationException $e) {
+                // Два одинаковых запроса пришли одновременно — второй получает заказ первого.
+                $existing = $this->deliveries->orderByRequestId($guest, $requestId) ?? throw $e;
+            }
+        }
+
+        if ($existing->trashed()) {
+            throw ValidationException::withMessages(['order' => __('crm.delivery.order_removed')])->status(409);
+        }
+
+        return [$existing, false];
+    }
+
+    /** Принимаются ли сейчас заказы от клиентов. Часы не заданы — круглосуточно; «с 10:00 до 02:00» — через полночь. */
+    public function isOpenNow(): bool
+    {
+        ['from' => $from, 'until' => $until] = $this->workingHours();
+
+        if ($from === '' || $until === '') {
+            return true;
+        }
+
+        $time = now()->format('H:i');
+
+        return $from < $until
+            ? $time >= $from && $time < $until
+            : $time >= $from || $time < $until;
+    }
+
+    /** @return array{from: string, until: string} */
+    private function workingHours(): array
+    {
+        return [
+            'from' => (string) $this->settings->get('delivery_open_from'),
+            'until' => (string) $this->settings->get('delivery_open_until'),
+        ];
+    }
+
+    /** Администратор принял заказ гостя со страницы или из приложения. */
     public function accept(Delivery $delivery, User $user): void
     {
         $this->transition($delivery, [DeliveryStatus::New], DeliveryStatus::Accepted, ['accepted_at' => now()]);
@@ -337,9 +417,32 @@ class DeliveryService
     /** Отмена с причиной до вручения. Позиции снимаются с кухни, заказ отменён (ТЗ 2.6, 2.11). */
     public function cancel(Delivery $delivery, string $reason, User $user): void
     {
-        $stations = DB::transaction(function () use ($delivery, $reason, $user) {
+        $this->close($delivery, DeliveryStatus::active(), $reason, $user);
+    }
+
+    /** Клиент отменяет свой заказ сам, пока ресторан его не принял. Дальше — только по звонку. */
+    public function cancelByGuest(Delivery $delivery): void
+    {
+        $this->close($delivery, [DeliveryStatus::New], __('crm.delivery.cancelled_by_guest'), null);
+        $this->notifications->notify(GuestEventType::DeliveryCancelled, [
+            'order_id' => $delivery->order_id, 'name' => $delivery->customer_name,
+        ]);
+    }
+
+    /**
+     * @param  list<DeliveryStatus>  $allowed
+     * @param  User|null  $user  null — отменил сам клиент: в журнал действий сотрудников это не пишется
+     */
+    private function close(Delivery $delivery, array $allowed, string $reason, ?User $user): void
+    {
+        $stations = DB::transaction(function () use ($delivery, $allowed, $reason, $user) {
             $delivery = $this->lock($delivery);
-            $this->assertStatus($delivery, DeliveryStatus::active());
+
+            if ($user === null && ! in_array($delivery->status, $allowed, true)) {
+                throw ValidationException::withMessages(['status' => __('crm.delivery.guest_cannot_cancel')])->status(409);
+            }
+
+            $this->assertStatus($delivery, $allowed);
 
             $order = Order::query()->lockForUpdate()->findOrFail($delivery->order_id);
             $onKitchen = array_values($order->items()->where('status', OrderItemStatus::Sent->value)->get()
@@ -347,21 +450,24 @@ class DeliveryService
 
             $order->items()->where('status', '!=', OrderItemStatus::Removed->value)->update([
                 'status' => OrderItemStatus::Removed->value,
-                'removed_reason' => Str::limit($reason, 250),
-                'removed_by' => $user->id,
+                'removed_reason' => $user === null ? OrderItem::REMOVED_BY_GUEST : Str::limit($reason, 250),
+                'removed_by' => $user?->id,
             ]);
             $order->forceFill(['status' => OrderStatus::Cancelled->value, 'closed_at' => now()])->save();
             $delivery->forceFill([
                 'status' => DeliveryStatus::Cancelled->value,
                 'cancelled_at' => now(),
-                'cancelled_by' => $user->id,
+                'cancelled_by' => $user?->id,
                 'cancel_reason' => $reason,
             ])->save();
 
-            $this->logger->log(ActionLogger::ORDER_CANCELLED, $order, [
-                'channel' => $order->channel->value, 'total' => $order->total, 'reason' => $reason,
-            ], $user);
-            $this->history->record($order, OrderEventType::Cancelled, ['reason' => $reason], $user);
+            if ($user !== null) {
+                $this->logger->log(ActionLogger::ORDER_CANCELLED, $order, [
+                    'channel' => $order->channel->value, 'total' => $order->total, 'reason' => $reason,
+                ], $user);
+            }
+
+            $this->history->record($order, OrderEventType::Cancelled, ['reason' => $reason], $user, byGuest: $user === null);
 
             return $onKitchen;
         });

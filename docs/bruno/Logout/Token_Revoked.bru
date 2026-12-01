@@ -1,0 +1,23 @@
+meta {
+  name: 401 — старый токен не действует
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{base_url}}/v1/orders
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  Accept-Language: {{lang}}
+  Authorization: Bearer {{token}}
+}
+
+tests {
+  test("статус 401", function() {
+    expect(res.getStatus()).to.equal(401);
+  });
+}

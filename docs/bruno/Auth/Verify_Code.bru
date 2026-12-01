@@ -1,0 +1,47 @@
+meta {
+  name: Подтвердить код (вход)
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{base_url}}/v1/auth/verify
+  body: json
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  Accept-Language: {{lang}}
+}
+
+body:json {
+  {
+    "phone": "{{phone}}",
+    "code": "{{otp_code}}",
+    "name": "Тест Bruno",
+    "device_name": "Bruno"
+  }
+}
+
+script:post-response {
+  if (res.getStatus() === 200) {
+    bru.setEnvVar("token", res.getBody().token);
+  }
+}
+
+tests {
+  test("статус 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("выдан токен", function() {
+    expect(res.getBody().token).to.be.a("string");
+    expect(res.getBody().guest).to.have.property("phone");
+  });
+}
+
+docs {
+  Перед отправкой впишите код из SMS в переменную окружения {{otp_code}}.
+  Токен сам сохраняется в секретную переменную {{token}}.
+}
