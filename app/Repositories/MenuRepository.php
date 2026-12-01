@@ -16,7 +16,7 @@ class MenuRepository
     public function categoriesWithDishes(): Collection
     {
         return Category::query()
-            ->with(['dishes' => fn ($q) => $q->with('stopEntry')->orderBy('sort')->orderBy('id'), 'stopEntry'])
+            ->with(['dishes' => fn ($q) => $q->with(['stopEntry', 'photos'])->orderBy('sort')->orderBy('id'), 'stopEntry'])
             ->orderBy('sort')->orderBy('id')
             ->get();
     }
@@ -31,7 +31,7 @@ class MenuRepository
         return Category::query()
             ->where('is_active', true)
             ->with([
-                'dishes' => fn ($q) => $q->where('is_active', true)->orderBy('sort')->orderBy('id'),
+                'dishes' => fn ($q) => $q->where('is_active', true)->with('photos')->orderBy('sort')->orderBy('id'),
             ])
             ->orderBy('sort')->orderBy('id')
             ->get();

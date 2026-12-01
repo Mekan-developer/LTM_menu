@@ -8,6 +8,7 @@ import Btn from '@/Components/Btn.vue';
 import Badge from '@/Components/Badge.vue';
 import Icon from '@/Components/Icon.vue';
 import DeliveryCompleteModal from '@/Components/DeliveryCompleteModal.vue';
+import DeliveryAddress from '@/Components/DeliveryAddress.vue';
 import { useI18n } from '@/i18n';
 import { useRealtime } from '@/composables/useRealtime';
 import { useSound } from '@/composables/useSound';
@@ -100,6 +101,7 @@ const pickUp = (d) =>
                             class="mt-0.5 shrink-0"
                         />{{ d.address }}</span
                     >
+                    <DeliveryAddress :delivery="d" />
                     <span class="text-sm text-ink-2">{{ d.name }}</span>
                     <span v-if="d.comment" class="text-xs text-ink-3 italic"
                         >«{{ d.comment }}»</span

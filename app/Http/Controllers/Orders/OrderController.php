@@ -195,6 +195,8 @@ class OrderController extends Controller
             'delivery' => $o->delivery ? [
                 'status' => $o->delivery->status->value,
                 'address' => $o->delivery->address,
+                ...$o->delivery->addressDetails(),
+                'change_from' => $o->delivery->change_from,
                 'planned_method' => $o->delivery->planned_method->value,
                 'courier' => $o->delivery->courier?->name,
                 'accepted_at' => $o->delivery->accepted_at?->toIso8601String(),

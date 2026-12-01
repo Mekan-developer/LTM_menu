@@ -1,0 +1,33 @@
+meta {
+  name: Статус заказа
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{base_url}}/v1/orders/{{order_token}}
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  Accept-Language: {{lang}}
+  Authorization: Bearer {{token}}
+}
+
+tests {
+  test("статус 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("это нужный заказ", function() {
+    expect(res.getBody().token).to.equal(bru.getEnvVar("order_token"));
+  });
+}
+
+docs {
+  Приложение опрашивает этот запрос раз в 15–30 секунд.
+  Статусы: new → accepted → cooking → ready → on_way → delivered (самовывоз — issued), или cancelled.
+  Меняйте статус в админке на экране «Доставка» и повторяйте запрос.
+}

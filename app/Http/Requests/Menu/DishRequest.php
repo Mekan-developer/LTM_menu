@@ -4,8 +4,13 @@ namespace App\Http\Requests\Menu;
 
 use App\Enums\DishKind;
 use App\Enums\Station;
+use App\Models\Dish;
+use Closure;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Arr;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class DishRequest extends FormRequest
 {
@@ -42,14 +47,56 @@ class DishRequest extends FormRequest
             'sale_until' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:sale_from'],
             'station' => ['required', Rule::enum(Station::class)],
             'is_active' => ['boolean'],
-            'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:8192'],
-            'remove_photo' => ['boolean'],
+            // Новые фото, удаляемые и порядок: «id» сохранённого фото или «new:номер» нового.
+            'photos' => ['nullable', 'array', 'max:'.Dish::MAX_PHOTOS],
+            'photos.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:8192'],
+            'removed_photos' => ['nullable', 'array'],
+            'removed_photos.*' => ['integer'],
+            'photo_order' => ['nullable', 'array', 'max:'.Dish::MAX_PHOTOS * 2],
+            'photo_order.*' => ['string', 'regex:/^(new:)?\d+$/'],
         ];
+    }
+
+    /** @return list<Closure> */
+    public function after(): array
+    {
+        return [
+            function (Validator $validator): void {
+                if ($validator->errors()->hasAny(['photos', 'removed_photos', 'removed_photos.*'])) {
+                    return;
+                }
+
+                $dish = $this->route('dish');
+                $kept = $dish instanceof Dish ? $dish->photos()->whereKeyNot($this->removedPhotoIds())->count() : 0;
+
+                if ($kept + count($this->newPhotos()) > Dish::MAX_PHOTOS) {
+                    $validator->errors()->add('photos', __('crm.dish_photos.too_many', ['max' => Dish::MAX_PHOTOS]));
+                }
+            },
+        ];
+    }
+
+    /** @return array<int, UploadedFile> ключ — номер из «new:номер» */
+    public function newPhotos(): array
+    {
+        return Arr::wrap($this->file('photos'));
+    }
+
+    /** @return list<int> */
+    public function removedPhotoIds(): array
+    {
+        return array_values(array_map(intval(...), Arr::wrap($this->input('removed_photos'))));
+    }
+
+    /** @return list<string> */
+    public function photoOrder(): array
+    {
+        return array_values(array_map(strval(...), Arr::wrap($this->input('photo_order'))));
     }
 
     /** @return array<string, mixed> */
     public function dishData(): array
     {
-        return $this->safe()->except(['photo', 'remove_photo']);
+        return $this->safe()->except(['photos', 'removed_photos', 'photo_order']);
     }
 }

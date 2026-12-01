@@ -29,6 +29,8 @@ class DeliveryResource extends JsonResource
             'name' => $this->customer_name,
             'phone' => $this->phone,
             'address' => $this->address,
+            ...$this->addressDetails(),
+            'change_from' => $this->change_from,
             'comment' => $order->guest_comment,
             'source' => $order->source->value,
             'planned_method' => $this->planned_method->value,

@@ -1,0 +1,49 @@
+meta {
+  name: 409 — цена устарела
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{base_url}}/v1/orders
+  body: json
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  Accept-Language: {{lang}}
+  Authorization: Bearer {{token}}
+}
+
+body:json {
+  {
+    "request_id": "{{request_id}}",
+    "type": "pickup",
+    "name": "Тест Bruno",
+    "method": "cash",
+    "items": [
+      { "dish_id": {{dish_id}}, "quantity": 1, "price": {{old_price}} }
+    ]
+  }
+}
+
+script:pre-request {
+  // Новый заказ — новый request_id. Его же повторяет запрос «Повтор того же заказа».
+  bru.setVar("request_id", "xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx".replace(/x/g, function() {
+    return Math.floor(Math.random() * 16).toString(16);
+  }));
+  bru.setVar("old_price", Number(bru.getEnvVar("dish_price")) + 100);
+}
+
+tests {
+  test("статус 409", function() {
+    expect(res.getStatus()).to.equal(409);
+  });
+
+  test("сказано, у какого блюда изменилась цена", function() {
+    const problem = res.getBody().problems[0];
+    expect(problem.type).to.equal("price_changed");
+    expect(problem.new).to.equal(Number(bru.getEnvVar("dish_price")));
+  });
+}

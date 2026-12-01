@@ -1,6 +1,6 @@
 <script setup>
 import { ref } from 'vue';
-import { useForm } from '@inertiajs/vue3';
+import { useForm, usePoll } from '@inertiajs/vue3';
 import { useFirstError } from '@/composables/useFirstError';
 import AdminLayout from '@/Layouts/AdminLayout.vue';
 import Btn from '@/Components/Btn.vue';
@@ -9,12 +9,17 @@ import TextInput from '@/Components/TextInput.vue';
 import { useI18n } from '@/i18n';
 import { dateTime, money } from '@/utils/format';
 import MoneyInput from '@/Components/MoneyInput.vue';
+import SmsCodes from '@/Components/SmsCodes.vue';
 
 const props = defineProps({
     settings: { type: Object, required: true },
     backup: { type: Object, default: null },
+    sms: { type: Object, required: true },
 });
 const { t } = useI18n();
+
+// Новый код клиента появляется сам; введённое в форме при этом не теряется.
+usePoll(5000, { only: ['sms'] });
 
 const form = useForm({
     ...props.settings,
@@ -47,6 +52,8 @@ const submit = () =>
                 {{ t('nav.settings') }}
             </h1>
 
+            <SmsCodes :sms="sms" />
+
             <section
                 class="flex flex-col gap-4 rounded-lg border border-line bg-surface p-5"
             >
@@ -62,6 +69,19 @@ const submit = () =>
                         v-model="form.restaurant_name"
                         :placeholder="t('settings.restaurant_name_ph')"
                         maxlength="120"
+                /></Field>
+                <Field
+                    :label="t('settings.restaurant_phone')"
+                    for="s-phone"
+                    :hint="t('settings.restaurant_phone_hint')"
+                    :error="form.errors.restaurant_phone"
+                    ><TextInput
+                        id="s-phone"
+                        v-model="form.restaurant_phone"
+                        type="tel"
+                        mono
+                        placeholder="+993 12 123456"
+                        maxlength="32"
                 /></Field>
             </section>
 
@@ -193,6 +213,29 @@ const submit = () =>
                     :error="form.errors.delivery_fee"
                     ><MoneyInput id="s-dfee" v-model="form.delivery_fee"
                 /></Field>
+                <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <Field
+                        :label="t('settings.delivery_from')"
+                        for="s-dfrom"
+                        :hint="t('settings.delivery_hours_hint')"
+                        :error="form.errors.delivery_open_from"
+                        ><TextInput
+                            id="s-dfrom"
+                            v-model="form.delivery_open_from"
+                            type="time"
+                            mono
+                    /></Field>
+                    <Field
+                        :label="t('settings.delivery_until')"
+                        for="s-duntil"
+                        :error="form.errors.delivery_open_until"
+                        ><TextInput
+                            id="s-duntil"
+                            v-model="form.delivery_open_until"
+                            type="time"
+                            mono
+                    /></Field>
+                </div>
                 <label class="flex items-start gap-3">
                     <input
                         v-model="form.online_delivery"

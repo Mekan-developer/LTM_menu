@@ -33,19 +33,25 @@ class GuestService
     {
         $guest->update($data);
 
+        // Вход в приложение подтверждал прежний номер — на новом нужна новая SMS.
+        if ($guest->wasChanged('phone')) {
+            $guest->tokens()->delete();
+        }
+
         return $guest;
     }
 
     /** Заказы и отзывы остаются в отчётах, только без привязки к гостю. */
     public function delete(Guest $guest): void
     {
+        $guest->tokens()->delete();
         $guest->delete();
     }
 
     /**
      * Найти гостя по телефону или завести нового. Имя нового — какое назвали, иначе «Гость».
      *
-     * @param  string  $source  staff | cashier | booking | order
+     * @param  string  $source  staff | cashier | booking | order | app
      */
     public function findOrCreateByPhone(string $phone, ?string $name, string $source, ?User $user = null): Guest
     {

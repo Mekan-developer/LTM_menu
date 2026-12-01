@@ -5,8 +5,10 @@ import FlashToast from '@/Components/FlashToast.vue';
 import LangSwitch from '@/Components/LangSwitch.vue';
 import ThemeToggle from '@/Components/ThemeToggle.vue';
 import Icon from '@/Components/Icon.vue';
+import NotificationBell from '@/Components/NotificationBell.vue';
 import { useI18n } from '@/i18n';
 import { useIdleLogout } from '@/composables/useIdleLogout';
+import { useNotifications } from '@/composables/useNotifications';
 import { useTheme } from '@/composables/useTheme';
 
 const props = defineProps({
@@ -20,6 +22,7 @@ const { t } = useI18n();
 const { warning, left } = useIdleLogout();
 useTheme();
 const navOpen = ref(false);
+const { state: notifications } = useNotifications(page.props.auth.user?.id);
 
 // Сайдбар на компьютере сворачивается в полосу иконок и разворачивается обратно.
 // Выбор пользователя запоминается в браузере; без выбора — как просит страница (compact).
@@ -81,12 +84,14 @@ const groups = computed(() =>
                 {
                     label: t('nav.orders'),
                     route: 'orders.index',
+                    section: 'orders',
                     icon: 'orders',
                     perm: 'orders',
                 },
                 {
                     label: t('nav.deliveries'),
                     route: 'deliveries.index',
+                    section: 'deliveries',
                     icon: 'bag',
                     perm: 'delivery',
                 },
@@ -99,18 +104,21 @@ const groups = computed(() =>
                 {
                     label: t('nav.bookings'),
                     route: 'bookings.index',
+                    section: 'bookings',
                     icon: 'calendar',
                     perm: 'bookings',
                 },
                 {
                     label: t('nav.guests'),
                     route: 'guests.index',
+                    section: 'guests',
                     icon: 'guests',
                     perm: 'guests',
                 },
                 {
                     label: t('nav.waiter'),
                     route: 'waiter.index',
+                    section: 'waiter',
                     icon: 'waiter',
                     perm: 'area_waiter',
                     newTab: true,
@@ -208,7 +216,11 @@ const groups = computed(() =>
                     route: 'reviews.index',
                     icon: 'star',
                     perm: 'reviews',
-                    badge: page.props.reviews_unseen,
+                    // Новые отзывы и непрочитанные низкие оценки — что больше.
+                    badge: Math.max(
+                        page.props.reviews_unseen ?? 0,
+                        notifications.sections.reviews ?? 0,
+                    ),
                 },
                 {
                     label: t('nav.logs'),
@@ -219,13 +231,23 @@ const groups = computed(() =>
                 {
                     label: t('nav.settings'),
                     route: 'settings.edit',
+                    section: 'settings',
                     icon: 'settings',
                     perm: 'settings',
                 },
             ],
         },
     ]
-        .map((g) => ({ ...g, items: g.items.filter((i) => can(i.perm)) }))
+        .map((g) => ({
+            ...g,
+            items: g.items
+                .filter((i) => can(i.perm))
+                // Счётчик нового, что прислали клиенты.
+                .map((i) => ({
+                    ...i,
+                    badge: i.badge ?? notifications.sections[i.section],
+                })),
+        }))
         .filter((g) => g.items.length),
 );
 
@@ -276,11 +298,13 @@ onUnmounted(() => {
                         ($page.props.app.restaurant_name || 'R').slice(0, 1)
                     }}</span
                 >
-                <span class="text-[15px] font-semibold">{{
+                <!-- На узком телефоне остаётся только значок: кнопки шапки в одну строку. -->
+                <span class="text-[15px] font-semibold max-[440px]:sr-only">{{
                     $page.props.app.restaurant_name
                 }}</span>
             </Link>
             <div class="ml-auto flex items-center gap-3">
+                <NotificationBell />
                 <ThemeToggle />
                 <LangSwitch />
                 <div
@@ -364,7 +388,9 @@ onUnmounted(() => {
                                     ? 'lg:absolute lg:-top-1 lg:right-0 lg:h-4 lg:min-w-4 lg:px-1 lg:text-[10px]'
                                     : ''
                             "
-                            :aria-label="t('reviews.unseen', { n: item.badge })"
+                            :aria-label="
+                                t('notifications.new_n', { n: item.badge })
+                            "
                             >{{ item.badge }}</span
                         >
                     </component>

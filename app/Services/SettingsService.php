@@ -42,7 +42,8 @@ class SettingsService
     public function update(array $values): void
     {
         foreach (array_intersect_key($values, config('restaurant.defaults')) as $key => $value) {
-            $this->settings->put($key, $value);
+            // Очищенное поле приходит как null — в базе храним пустую строку.
+            $this->settings->put($key, $value ?? '');
         }
 
         Cache::forget(self::CACHE_KEY);

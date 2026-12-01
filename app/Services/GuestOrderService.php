@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\GuestEventType;
 use App\Enums\OrderEventType;
 use App\Enums\OrderItemStatus;
 use App\Enums\OrderSource;
@@ -35,6 +36,7 @@ class GuestOrderService
         private readonly SettingsService $settings,
         private readonly Realtime $realtime,
         private readonly OrderHistory $history,
+        private readonly StaffNotificationService $notifications,
     ) {}
 
     /** @param list<array{dish_id:int, quantity:int, price:int}> $lines */
@@ -117,6 +119,8 @@ class GuestOrderService
         if ($autoSend) {
             $this->realtime->send(new KitchenBoardChanged($stations));
         }
+
+        $this->notifications->notify(GuestEventType::QrOrdered, ['order_id' => $order->id, 'table' => $table->number]);
 
         return $order;
     }

@@ -1,0 +1,39 @@
+meta {
+  name: Отправить SMS-код
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{base_url}}/v1/auth/code
+  body: json
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  Accept-Language: {{lang}}
+}
+
+body:json {
+  {
+    "phone": "{{phone}}"
+  }
+}
+
+tests {
+  test("статус 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("сообщает сроки", function() {
+    expect(res.getBody().resend_in).to.equal(60);
+    expect(res.getBody().expires_in).to.equal(300);
+  });
+}
+
+docs {
+  Номер — переменная окружения {{phone}}.
+  Без телефона-шлюза (SMS_DRIVER=log) код пишется в storage/logs/laravel.log.
+  Повторно — не раньше чем через 60 секунд, не больше 5 кодов в сутки на номер (иначе 429).
+}

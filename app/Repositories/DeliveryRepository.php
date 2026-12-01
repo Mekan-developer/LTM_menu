@@ -5,8 +5,11 @@ namespace App\Repositories;
 use App\Enums\DeliveryStatus;
 use App\Enums\Permission;
 use App\Models\Delivery;
+use App\Models\Guest;
+use App\Models\Order;
 use App\Models\User;
 use Carbon\CarbonInterface;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Collection as BaseCollection;
 use Illuminate\Support\Facades\DB;
@@ -44,6 +47,36 @@ class DeliveryRepository
             ->orderByRaw('case when finished_at is null then 0 else 1 end')
             ->orderBy('created_at')
             ->get();
+    }
+
+    /** Заказ, уже созданный этим запросом приложения, — вместе с удалёнными в корзину. */
+    public function orderByRequestId(Guest $guest, string $requestId): ?Order
+    {
+        return $guest->orders()->withTrashed()->where('client_request_id', $requestId)->first();
+    }
+
+    /**
+     * Доставки и самовывозы клиента для приложения, новые сверху.
+     *
+     * @return LengthAwarePaginator<int, Order>
+     */
+    public function ordersOfGuest(Guest $guest, int $perPage = 20): LengthAwarePaginator
+    {
+        return $guest->orders()
+            ->whereHas('delivery')
+            ->with(['items', 'delivery.courier:id,name'])
+            ->latest('id')
+            ->paginate($perPage);
+    }
+
+    /** Чужой заказ и заказ зала клиенту не виден. */
+    public function orderOfGuest(Guest $guest, string $publicToken): ?Order
+    {
+        return $guest->orders()
+            ->whereHas('delivery')
+            ->where('public_token', $publicToken)
+            ->with(['items', 'delivery.courier:id,name'])
+            ->first();
     }
 
     public function lockForOrder(int $orderId): ?Delivery

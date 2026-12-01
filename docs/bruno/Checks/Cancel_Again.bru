@@ -1,0 +1,27 @@
+meta {
+  name: 409 — отменить повторно
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{base_url}}/v1/orders/{{order_token}}/cancel
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  Accept-Language: {{lang}}
+  Authorization: Bearer {{token}}
+}
+
+tests {
+  test("статус 409", function() {
+    expect(res.getStatus()).to.equal(409);
+  });
+}
+
+docs {
+  Запускайте после «Отменить заказ». Такой же ответ приходит, когда ресторан уже принял заказ.
+}

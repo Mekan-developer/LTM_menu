@@ -1,0 +1,53 @@
+meta {
+  name: Заказ самовывозом
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{base_url}}/v1/orders
+  body: json
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  Accept-Language: {{lang}}
+  Authorization: Bearer {{token}}
+}
+
+body:json {
+  {
+    "request_id": "{{request_id}}",
+    "type": "pickup",
+    "name": "Тест Bruno",
+    "method": "card",
+    "comment": "Тестовый заказ — не готовить",
+    "items": [
+      { "dish_id": {{dish_id}}, "quantity": 1, "price": {{dish_price}} }
+    ]
+  }
+}
+
+script:pre-request {
+  // Новый заказ — новый request_id. Его же повторяет запрос «Повтор того же заказа».
+  bru.setVar("request_id", "xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx".replace(/x/g, function() {
+    return Math.floor(Math.random() * 16).toString(16);
+  }));
+}
+
+tests {
+  test("статус 201", function() {
+    expect(res.getStatus()).to.equal(201);
+  });
+
+  test("самовывоз без адреса и без платы за доставку", function() {
+    expect(res.getBody().type).to.equal("pickup");
+    expect(res.getBody().delivery_fee).to.equal(0);
+    expect(res.getBody().address).to.equal(null);
+  });
+}
+
+docs {
+  Этот заказ остаётся активным — отмените его в админке на экране «Доставка».
+}

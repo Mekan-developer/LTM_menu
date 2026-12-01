@@ -9,6 +9,9 @@ Broadcast::channel('kitchen.{station}', fn (User $user, string $station) => in_a
 
 Broadcast::channel('waiters', fn (User $user) => $user->hasPermission(Permission::AreaWaiter));
 
+// Только сигнал «перечитать колокольчик» — без данных, поэтому любому сотруднику.
+Broadcast::channel('notifications', fn (User $user) => true);
+
 Broadcast::channel('cashier', fn (User $user) => $user->hasPermission(Permission::AreaCashier));
 
 Broadcast::channel('reviews', fn (User $user) => $user->hasPermission(Permission::Reviews));

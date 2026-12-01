@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\BookingStatus;
+use App\Enums\GuestEventType;
 use App\Enums\OrderEventType;
 use App\Enums\OrderItemStatus;
 use App\Enums\OrderSource;
@@ -40,6 +41,7 @@ class BookingService
         private readonly SettingsService $settings,
         private readonly ActionLogger $logger,
         private readonly Realtime $realtime,
+        private readonly StaffNotificationService $notifications,
     ) {}
 
     /**
@@ -80,6 +82,13 @@ class BookingService
         });
 
         $this->notify($booking);
+
+        if ($source === 'guest') {
+            $this->notifications->notify(GuestEventType::BookingRequested, [
+                'booking_id' => $booking->id, 'name' => $guest->name, 'guests' => $booking->guests_count,
+                'date' => $from->format('Y-m-d'), 'time' => $from->format('H:i'),
+            ]);
+        }
 
         return $booking;
     }

@@ -7,6 +7,7 @@ import Drawer from '@/Components/Drawer.vue';
 import Icon from '@/Components/Icon.vue';
 import OrderActions from '@/Components/Orders/OrderActions.vue';
 import OrderTimeline from '@/Components/Orders/OrderTimeline.vue';
+import DeliveryAddress from '@/Components/DeliveryAddress.vue';
 import Select from '@/Components/Select.vue';
 import TextInput from '@/Components/TextInput.vue';
 import { useI18n } from '@/i18n';
@@ -624,7 +625,10 @@ const itemTone = (s) =>
                     </dd>
                     <template v-if="shown.delivery?.address">
                         <dt class="text-ink-2">{{ t('delivery.address') }}</dt>
-                        <dd>{{ shown.delivery.address }}</dd>
+                        <dd>
+                            {{ shown.delivery.address }}
+                            <DeliveryAddress :delivery="shown.delivery" />
+                        </dd>
                     </template>
                     <template v-if="shown.delivery?.courier">
                         <dt class="text-ink-2">{{ t('delivery.courier') }}</dt>

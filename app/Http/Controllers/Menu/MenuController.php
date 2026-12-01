@@ -59,7 +59,7 @@ class MenuController extends Controller
 
     public function storeDish(DishRequest $request): RedirectResponse
     {
-        $this->service->createDish($request->dishData(), $request->file('photo'));
+        $this->service->createDish($request->dishData(), $request->newPhotos(), $request->photoOrder());
 
         return redirect()->route('menu.index')->with('success', __('crm.saved'));
     }
@@ -71,7 +71,9 @@ class MenuController extends Controller
 
     public function updateDish(DishRequest $request, Dish $dish): RedirectResponse
     {
-        $this->service->updateDish($dish, $request->dishData(), $request->file('photo'), $request->boolean('remove_photo'));
+        $this->service->updateDish(
+            $dish, $request->dishData(), $request->newPhotos(), $request->removedPhotoIds(), $request->photoOrder(),
+        );
 
         return redirect()->route('menu.index')->with('success', __('crm.saved'));
     }
@@ -87,9 +89,10 @@ class MenuController extends Controller
     private function formData(?Dish $dish): array
     {
         return [
-            'dish' => $dish ? new DishResource($dish) : null,
+            'dish' => $dish ? new DishResource($dish->load('photos')) : null,
             'categories' => Category::query()->orderBy('sort')->get(['id', 'name_tm', 'name_ru']),
             'stations' => array_map(fn (Station $s) => $s->value, Station::cases()),
+            'maxPhotos' => Dish::MAX_PHOTOS,
         ];
     }
 }

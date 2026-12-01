@@ -41,7 +41,8 @@ class MenuPresenter
                         'price' => $d->currentPrice(),
                         'old_price' => $d->onSale() ? $d->price : null,
                         'station' => $d->station->value,
-                        'photo_url' => $d->photoUrl(),
+                        'photo_url' => $d->photoUrl(), // главное фото
+                        'photos' => $d->photoUrls(),
                         'stopped' => $categoryStopped || isset($index['dishes'][$d->id]),
                     ])
                     ->reject(fn (array $d) => $hideStopped && $d['stopped'])
