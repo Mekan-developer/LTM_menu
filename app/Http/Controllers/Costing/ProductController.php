@@ -57,6 +57,8 @@ class ProductController extends Controller
             'unit' => $p->unit->value,
             'price' => $p->price,
             'dishes_count' => (int) ($p->getAttribute('dishes_count') ?? 0),
+            // Есть движения на складе: продукт нельзя удалить и сменить ему единицу.
+            'has_history' => (bool) $p->getAttribute('has_history'),
         ];
     }
 }

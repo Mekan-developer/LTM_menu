@@ -26,7 +26,7 @@ class CostingExporter
         foreach ($dish->ingredients as $i) {
             $xlsx->addRow([
                 $i->product?->localizedName() ?? '—',
-                ['v' => $i->quantity, 's' => 'decimal'],
+                (float) $i->quantity, // как есть: 0.0015 кг, а не «0,0» в формате с одним знаком
                 $i->product ? __('crm.costing.unit_'.$i->product->unit->value) : '',
                 self::money($i->product->price ?? 0),
                 self::money($i->cost()),

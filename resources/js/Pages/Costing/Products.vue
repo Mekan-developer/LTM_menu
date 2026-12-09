@@ -20,14 +20,30 @@ const { t, loc } = useI18n();
 const units = ['kg', 'l', 'pcs'];
 
 const search = ref('');
+// Сервер сортирует по русскому названию — в туркменском интерфейсе сортируем по своему.
 const shown = computed(() => {
     const q = search.value.trim().toLowerCase();
-    return q
-        ? props.products.filter((p) =>
-              `${p.name_tm} ${p.name_ru}`.toLowerCase().includes(q),
-          )
-        : props.products;
+    return props.products
+        .filter(
+            (p) => !q || `${p.name_tm} ${p.name_ru}`.toLowerCase().includes(q),
+        )
+        .sort((a, b) => loc(a, 'name').localeCompare(loc(b, 'name')));
 });
+
+// Продукт в рецептах или с историей склада нельзя удалить, а единицу — сменить.
+const deleteBlock = (p) =>
+    p.dishes_count > 0
+        ? t('costing.in_use_hint')
+        : p.has_history
+          ? t('costing.history_hint')
+          : null;
+const unitLocked = computed(
+    () =>
+        editing.value !== null &&
+        editing.value !== 'new' &&
+        (editing.value.dishes_count > 0 || editing.value.has_history),
+);
+const deleteError = ref(null);
 
 const editing = ref(null); // null | 'new' | product
 const plain = (minor) => money(minor).replace(/\s/g, '');
@@ -53,9 +69,11 @@ function save() {
 }
 
 function remove(product) {
+    deleteError.value = null;
     if (confirm(t('costing.confirm_delete', { name: loc(product, 'name') }))) {
         router.delete(route('costing.products.destroy', product.id), {
             preserveScroll: true,
+            onError: (e) => (deleteError.value = e.product ?? null),
         });
     }
 }
@@ -77,7 +95,7 @@ function remove(product) {
                 </div>
                 <div class="flex gap-2">
                     <Btn variant="secondary" :href="route('costing.index')"
-                        ><Icon name="chart" />{{ t('nav.costing') }}</Btn
+                        ><Icon name="calc" />{{ t('nav.costing') }}</Btn
                     >
                     <Btn @click="open()"
                         ><Icon name="plus" />{{ t('costing.add_product') }}</Btn
@@ -94,6 +112,14 @@ function remove(product) {
                     :aria-label="t('costing.search_product')"
                 />
             </div>
+
+            <p
+                v-if="deleteError"
+                class="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger"
+                role="alert"
+            >
+                {{ deleteError }}
+            </p>
 
             <div
                 class="overflow-x-auto rounded-lg border border-line bg-surface"
@@ -155,12 +181,8 @@ function remove(product) {
                                         type="button"
                                         class="flex size-8 items-center justify-center rounded-md border border-line bg-surface hover:bg-paper disabled:opacity-40"
                                         :aria-label="t('common.delete')"
-                                        :disabled="p.dishes_count > 0"
-                                        :title="
-                                            p.dishes_count > 0
-                                                ? t('costing.in_use_hint')
-                                                : ''
-                                        "
+                                        :disabled="deleteBlock(p) !== null"
+                                        :title="deleteBlock(p) ?? ''"
                                         @click="remove(p)"
                                     >
                                         <Icon name="trash" :size="15" />
@@ -173,11 +195,20 @@ function remove(product) {
                                 colspan="5"
                                 class="px-4 py-12 text-center text-ink-3"
                             >
-                                {{
-                                    products.length
-                                        ? t('menu.nothing_found')
-                                        : t('costing.no_products')
-                                }}
+                                <template v-if="products.length">{{
+                                    t('menu.nothing_found')
+                                }}</template>
+                                <div
+                                    v-else
+                                    class="flex flex-col items-center gap-3"
+                                >
+                                    {{ t('costing.no_products') }}
+                                    <Btn @click="open()"
+                                        ><Icon name="plus" />{{
+                                            t('costing.add_product')
+                                        }}</Btn
+                                    >
+                                </div>
                             </td>
                         </tr>
                     </tbody>
@@ -219,8 +250,15 @@ function remove(product) {
                         :label="t('costing.unit')"
                         for="p-unit"
                         :error="form.errors.unit"
+                        :hint="
+                            unitLocked ? t('costing.unit_locked_hint') : null
+                        "
                     >
-                        <Select id="p-unit" v-model="form.unit">
+                        <Select
+                            id="p-unit"
+                            v-model="form.unit"
+                            :disabled="unitLocked"
+                        >
                             <option v-for="u in units" :key="u" :value="u">
                                 {{ t(`costing.unit_${u}_long`) }}
                             </option>

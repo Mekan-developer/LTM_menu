@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { router } from '@inertiajs/vue3';
 import AdminLayout from '@/Layouts/AdminLayout.vue';
 import Badge from '@/Components/Badge.vue';
@@ -8,6 +8,7 @@ import Icon from '@/Components/Icon.vue';
 import Select from '@/Components/Select.vue';
 import TextInput from '@/Components/TextInput.vue';
 import { useI18n } from '@/i18n';
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard';
 import { money } from '@/utils/format';
 
 const props = defineProps({
@@ -26,13 +27,13 @@ const sortedProducts = computed(() =>
 );
 
 // В рецепте кг и л вводят граммами и миллилитрами — так привычнее на кухне.
+// Точность — 0,1 г: специи кладут по 0,5–1,5 г (в базе 4 знака после запятой в кг).
 const small = (unit) => unit === 'kg' || unit === 'l';
 const inputUnit = (p) =>
     p ? t(`costing.input_${p.unit}`) : t('costing.unit').toLowerCase();
+const decimal = (n) => String(n).replace('.', ',');
 const toInput = (qty, unit) =>
-    small(unit)
-        ? String(Math.round(qty * 1000))
-        : String(qty).replace('.', ',');
+    decimal(small(unit) ? Math.round(qty * 10000) / 10 : qty);
 const toQty = (amount, unit) => {
     const n = Number(String(amount ?? '').replace(',', '.'));
     if (!Number.isFinite(n) || n <= 0) return 0;
@@ -76,15 +77,30 @@ const markup = computed(() =>
         ? Math.round(((props.dish.price - cost.value) / cost.value) * 1000) / 10
         : null,
 );
+// Без заполненных строк долю не показываем, как и в списке блюд: «—», а не «0 %».
+const hasRecipe = computed(() => rows.value.some((r) => !r.invalid));
 const share = computed(() =>
-    props.dish.price > 0
+    hasRecipe.value && props.dish.price > 0
         ? Math.round((cost.value / props.dish.price) * 1000) / 10
         : null,
 );
 const percent = (v) => (v === null ? '—' : `${String(v).replace('.', ',')} %`);
+
+// Идёт акция — та же наценка и доля от акционной цены: так блюдо продаётся сейчас.
+const salePrice = computed(() => props.dish.sale_price ?? null);
+const saleMarkup = computed(() =>
+    salePrice.value !== null && cost.value > 0
+        ? Math.round(((salePrice.value - cost.value) / cost.value) * 1000) / 10
+        : null,
+);
+const saleShare = computed(() =>
+    salePrice.value !== null && hasRecipe.value && salePrice.value > 0
+        ? Math.round((cost.value / salePrice.value) * 1000) / 10
+        : null,
+);
 const qtyText = (r) =>
     r.product
-        ? `${small(r.product.unit) ? Math.round(r.qty * 1000) : String(r.qty).replace('.', ',')} ${inputUnit(r.product)}`
+        ? `${toInput(r.qty, r.product.unit)} ${inputUnit(r.product)}`
         : '';
 
 const used = computed(
@@ -103,7 +119,7 @@ function save() {
         {
             lines: rows.value.map((r) => ({
                 product_id: r.product_id,
-                quantity: Math.round(r.qty * 1000) / 1000,
+                quantity: Math.round(r.qty * 10000) / 10000,
             })),
         },
         {
@@ -116,6 +132,18 @@ function save() {
 }
 const firstError = computed(() => Object.values(errors.value)[0] ?? null);
 const print = () => window.print();
+
+// Продукт добавили в справочник в соседней вкладке — подтянуть список при возврате.
+const refreshProducts = () =>
+    router.reload({ only: ['products'], preserveScroll: true });
+
+// Несохранённый состав не теряем молча — как в редакторе схемы зала.
+useUnsavedGuard(
+    () => dirty.value,
+    () => t('costing.unsaved_leave'),
+);
+onMounted(() => window.addEventListener('focus', refreshProducts));
+onUnmounted(() => window.removeEventListener('focus', refreshProducts));
 </script>
 
 <template>
@@ -165,10 +193,40 @@ const print = () => window.print();
             <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div
                     v-for="k in [
-                        { key: 'price', value: money(dish.price) },
-                        { key: 'cost', value: money(cost) },
-                        { key: 'markup', value: percent(markup) },
-                        { key: 'share', value: percent(share) },
+                        {
+                            key: 'price',
+                            value: money(dish.price),
+                            sale:
+                                salePrice !== null
+                                    ? t('costing.sale_value', {
+                                          v: money(salePrice),
+                                      })
+                                    : null,
+                        },
+                        { key: 'cost', value: money(cost), sale: null },
+                        {
+                            key: 'markup',
+                            value: percent(markup),
+                            sale:
+                                salePrice !== null
+                                    ? t('costing.sale_value', {
+                                          v: percent(saleMarkup),
+                                      })
+                                    : null,
+                            negative:
+                                (markup !== null && markup < 0) ||
+                                (saleMarkup !== null && saleMarkup < 0),
+                        },
+                        {
+                            key: 'share',
+                            value: percent(share),
+                            sale:
+                                salePrice !== null
+                                    ? t('costing.sale_value', {
+                                          v: percent(saleShare),
+                                      })
+                                    : null,
+                        },
                     ]"
                     :key="k.key"
                     class="flex flex-col gap-1 rounded-lg border border-line bg-surface p-4"
@@ -178,12 +236,13 @@ const print = () => window.print();
                     }}</span>
                     <span
                         class="font-mono text-[24px] leading-8 font-semibold num"
-                        :class="
-                            k.key === 'markup' && markup !== null && markup < 0
-                                ? 'text-danger'
-                                : ''
-                        "
+                        :class="k.negative ? 'text-danger' : ''"
                         >{{ k.value }}</span
+                    >
+                    <span
+                        v-if="k.sale"
+                        class="font-mono text-xs font-semibold text-danger num"
+                        >{{ k.sale }}</span
                     >
                 </div>
             </div>
@@ -207,6 +266,21 @@ const print = () => window.print();
                             ? t('costing.resale_hint')
                             : t('costing.recipe_hint')
                     }}</span>
+                </div>
+
+                <div
+                    v-if="!products.length"
+                    class="flex flex-col items-start gap-3 rounded-md border border-dashed border-ink-3 p-4 text-sm"
+                >
+                    <p class="font-medium">{{ t('costing.catalog_empty') }}</p>
+                    <p class="text-ink-2">
+                        {{ t('costing.no_products_hint') }}
+                    </p>
+                    <Btn size="sm" :href="route('costing.products.index')"
+                        ><Icon name="plus" :size="16" />{{
+                            t('costing.add_products')
+                        }}</Btn
+                    >
                 </div>
 
                 <div
@@ -267,13 +341,16 @@ const print = () => window.print();
                 </div>
 
                 <p
-                    v-if="!rows.length"
+                    v-if="!rows.length && products.length"
                     class="py-4 text-center text-sm text-ink-3"
                 >
                     {{ t('costing.empty_recipe') }}
                 </p>
 
-                <div class="flex flex-wrap items-center justify-between gap-2">
+                <div
+                    v-if="products.length"
+                    class="flex flex-wrap items-center justify-between gap-2"
+                >
                     <Btn
                         v-if="canAdd"
                         variant="secondary"
@@ -295,7 +372,11 @@ const print = () => window.print();
             <p v-if="firstError" class="text-sm text-danger" role="alert">
                 {{ firstError }}
             </p>
-            <p v-else-if="hasInvalid && dirty" class="text-sm text-danger">
+            <p
+                v-else-if="hasInvalid"
+                class="text-sm"
+                :class="dirty ? 'text-danger' : 'text-ink-2'"
+            >
                 {{ t('costing.fill_lines') }}
             </p>
 

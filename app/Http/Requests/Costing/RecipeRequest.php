@@ -18,7 +18,7 @@ class RecipeRequest extends FormRequest
         return [
             'lines' => ['present', 'array', 'max:60'],
             'lines.*.product_id' => ['required', 'integer', 'exists:products,id'],
-            'lines.*.quantity' => ['required', 'numeric', 'min:0.001', 'max:9999'],
+            'lines.*.quantity' => ['required', 'numeric', 'min:0.0001', 'max:9999'],
         ];
     }
 
