@@ -12,6 +12,7 @@ import Icon from '@/Components/Icon.vue';
 import { useI18n } from '@/i18n';
 import { money, phone, time } from '@/utils/format';
 import { useRealtime } from '@/composables/useRealtime';
+import { useNow } from '@/composables/useNow';
 import Select from '@/Components/Select.vue';
 
 const props = defineProps({
@@ -66,20 +67,44 @@ const tone = (s) =>
         cancelled: 'muted',
         no_show: 'danger',
     })[s] ?? 'neutral';
+// Приход отмечается только в день брони и только за назначенный стол.
+const arriveBlock = (b) =>
+    props.date !== today
+        ? t('bookings.arrive_today_only')
+        : !b.table
+          ? t('bookings.no_table')
+          : null;
 const preorderTotal = (b) =>
     b.items.reduce((s, i) => s + i.price * i.quantity, 0);
 
+// Гость опаздывает больше 15 минут или время брони вышло — пора отметить «не пришёл».
+const now = useNow(30000);
+const LATE_MINUTES = 15;
+function lateness(b) {
+    if (!['new', 'confirmed'].includes(b.status)) return null;
+    if (now.value > new Date(b.ends_at).getTime()) return 'over';
+    if (now.value > new Date(b.starts_at).getTime() + LATE_MINUTES * 60000)
+        return 'late';
+    return null;
+}
+
 // --- Статусы ---------------------------------------------------------------
+// Ошибку сервера показываем: иначе «Гость пришёл» за занятый стол молча ничего не делает.
+const statusError = ref(null);
 function setStatus(b, status) {
     let reason = null;
     if (status === 'cancelled') {
         reason = window.prompt(t('bookings.cancel_reason'));
         if (reason === null) return;
     }
+    statusError.value = null;
     router.post(
         route('bookings.status', b.id),
         { status, reason },
-        { preserveScroll: true },
+        {
+            preserveScroll: true,
+            onError: (e) => (statusError.value = Object.values(e)[0] ?? null),
+        },
     );
 }
 
@@ -102,6 +127,7 @@ const loadingTables = ref(false);
 function open(b = null) {
     editing.value = b ?? 'new';
     form.clearErrors();
+    known.value = null;
     const start = b ? new Date(b.starts_at) : null;
     form.date = b ? iso(start) : props.date;
     form.time = b
@@ -144,6 +170,33 @@ async function loadTables() {
     }
 }
 watch(() => [form.date, form.time], loadTables);
+
+// Гость из базы по телефону: подставляем имя и показываем пометки (аллергии, любимый стол).
+// Имя существующего гостя бронь не меняет, поэтому поле только для чтения.
+const known = ref(null);
+let lookupTimer = null;
+watch(
+    () => form.phone,
+    (value) => {
+        clearTimeout(lookupTimer);
+        const digits = (value ?? '').replace(/\D/g, '');
+        if (digits.length < 8) {
+            if (known.value?.named) form.name = '';
+            known.value = null;
+            return;
+        }
+        lookupTimer = setTimeout(async () => {
+            const { data } = await axios.get(route('bookings.guest'), {
+                params: { phone: value },
+            });
+            if (form.phone !== value) return;
+            const wasKnown = known.value?.named;
+            known.value = data?.id ? data : null;
+            if (known.value?.named) form.name = known.value.name;
+            else if (wasKnown) form.name = '';
+        }, 300);
+    },
+);
 
 const dishes = computed(() =>
     (props.menu ?? []).flatMap((c) =>
@@ -242,6 +295,14 @@ function save() {
                 }}</Badge>
             </div>
 
+            <p
+                v-if="statusError"
+                class="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger"
+                role="alert"
+            >
+                {{ statusError }}
+            </p>
+
             <!-- Список на день -->
             <div class="flex flex-col gap-2.5">
                 <article
@@ -284,6 +345,13 @@ function save() {
                             <Badge v-if="b.source === 'guest'" tone="outline">{{
                                 t('bookings.from_guest')
                             }}</Badge>
+                            <Badge
+                                v-if="lateness(b)"
+                                :tone="
+                                    lateness(b) === 'over' ? 'danger' : 'ochre'
+                                "
+                                >{{ t(`bookings.${lateness(b)}`) }}</Badge
+                            >
                         </div>
                         <div
                             class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-2"
@@ -338,8 +406,8 @@ function save() {
                         <Btn
                             v-if="b.next.includes('arrived')"
                             size="sm"
-                            :disabled="!b.table"
-                            :title="!b.table ? t('bookings.no_table') : ''"
+                            :disabled="arriveBlock(b) !== null"
+                            :title="arriveBlock(b) ?? ''"
                             @click="setStatus(b, 'arrived')"
                             >{{ t('bookings.do_arrived') }}</Btn
                         >
@@ -439,13 +507,24 @@ function save() {
                     :label="t('guests.name')"
                     for="b-name"
                     :error="form.errors.name"
+                    :hint="known?.named ? t('bookings.known_guest') : ''"
                     ><TextInput
                         id="b-name"
                         v-model="form.name"
                         :placeholder="t('guests.name_ph')"
                         maxlength="120"
                         autocomplete="off"
+                        :readonly="known?.named"
                 /></Field>
+                <p
+                    v-if="known?.comment"
+                    class="sm:col-span-2 rounded-md bg-ochre-soft px-3 py-2 text-sm text-ochre-ink"
+                >
+                    <span class="font-semibold"
+                        >{{ t('guests.comment') }}:</span
+                    >
+                    {{ known.comment }}
+                </p>
                 <Field
                     :label="t('bookings.guests_count')"
                     for="b-gc"

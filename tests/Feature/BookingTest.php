@@ -184,3 +184,41 @@ it('брони закрыты официанту и видны на главно
     $this->get(route('guests.show', Guest::sole()))->assertInertia(fn ($p) => $p->has('bookings', 1));
     $this->get(route('bookings.index', ['date' => '2026-12-01']))->assertInertia(fn ($p) => $p->has('bookings', 1));
 });
+
+it('«гость пришёл» отмечается только в день брони', function () {
+    $table = DiningTable::factory()->create();
+    $this->actingAs(staff(SystemRole::HallAdmin));
+    $this->post(route('bookings.store'), bookingData(['dining_table_id' => $table->id, 'date' => '2026-12-02']));
+
+    $this->post(route('bookings.status', Booking::sole()), ['status' => 'arrived'])
+        ->assertSessionHasErrors(['status' => __('crm.bookings.arrive_other_day')]);
+    expect(Order::count())->toBe(0);
+
+    $this->travelTo(Carbon::parse('2026-12-02 18:50:00', config('app.timezone')));
+    $this->post(route('bookings.status', Booking::sole()), ['status' => 'arrived'])->assertSessionHasNoErrors();
+    expect(Order::count())->toBe(1);
+});
+
+it('бронь не переносится в прошлое, а опоздавшему гостю стол назначается без смены времени', function () {
+    $table = DiningTable::factory()->create();
+    $this->actingAs(staff(SystemRole::HallAdmin));
+    $this->post(route('bookings.store'), bookingData(['time' => '12:00']));
+    $booking = Booking::sole();
+    $this->travelTo(Carbon::parse('2026-12-01 12:40:00', config('app.timezone')));
+
+    $this->put(route('bookings.update', $booking), bookingData(['time' => '11:00']))->assertSessionHasErrors('time');
+    $this->put(route('bookings.update', $booking), bookingData(['time' => '12:00', 'dining_table_id' => $table->id]))
+        ->assertSessionHasNoErrors();
+
+    expect($booking->fresh()->dining_table_id)->toBe($table->id);
+});
+
+it('форма брони находит гостя в базе по телефону', function () {
+    Guest::factory()->create(['name' => 'Aýna', 'phone' => '+99365123456', 'comment' => 'hozy allergiýa']);
+    $this->actingAs(staff(SystemRole::HallAdmin));
+
+    $this->getJson(route('bookings.guest', ['phone' => '8 65 12-34-56']))
+        ->assertOk()->assertJson(['name' => 'Aýna', 'comment' => 'hozy allergiýa']);
+    $this->getJson(route('bookings.guest', ['phone' => '+99365000000']))->assertOk()->assertExactJson([]);
+    $this->actingAs(staff(SystemRole::Waiter))->getJson(route('bookings.guest', ['phone' => '+99365123456']))->assertForbidden();
+});

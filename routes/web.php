@@ -117,6 +117,7 @@ Route::middleware('auth')->group(function () {
     Route::middleware('permission:bookings')->prefix('bookings')->name('bookings.')->group(function () {
         Route::get('/', [BookingController::class, 'index'])->name('index');
         Route::get('/free-tables', [BookingController::class, 'freeTables'])->name('free-tables');
+        Route::get('/guest', [BookingController::class, 'guest'])->name('guest');
         Route::post('/', [BookingController::class, 'store'])->name('store');
         Route::put('/{booking}', [BookingController::class, 'update'])->name('update');
         Route::post('/{booking}/status', [BookingController::class, 'status'])->name('status');
