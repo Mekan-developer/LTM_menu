@@ -14,6 +14,7 @@ import { qty } from '@/utils/quantity';
 const props = defineProps({
     period: { type: Object, required: true },
     filters: { type: Object, required: true },
+    document: { type: Object, default: null },
     types: { type: Array, default: () => [] },
     products: { type: Array, default: () => [] },
     movements: { type: Object, required: true },
@@ -71,14 +72,7 @@ const tone = (type) =>
 const signed = (v) => (v > 0 ? '+' : '') + qty(v);
 
 // Открыт один документ (после прихода, списания или инвентаризации).
-const doc = computed(() =>
-    props.filters.document && props.movements.data.length
-        ? props.movements.data[0]
-        : null,
-);
-const docTotal = computed(() =>
-    props.movements.data.reduce((s, m) => s + m.amount, 0),
-);
+const doc = computed(() => props.document);
 </script>
 
 <template>
@@ -100,7 +94,7 @@ const docTotal = computed(() =>
                     >
                         {{
                             doc
-                                ? `${t(`stock.type_${doc.type}`)} №${filters.document}`
+                                ? `${t(`stock.type_${doc.type}`)} №${doc.id}`
                                 : t('stock.history')
                         }}
                     </h1>
@@ -125,16 +119,23 @@ const docTotal = computed(() =>
                     {{ t(`stock.reason_${doc.reason}`) }}</span
                 >
                 <span v-if="doc.note" class="italic">«{{ doc.note }}»</span>
-                <span class="ml-auto font-mono font-semibold num"
-                    >{{ t('stock.total') }}:
-                    <span
-                        :class="
-                            doc.type === 'inventory' && docTotal < 0
-                                ? 'text-danger'
-                                : ''
-                        "
-                        >{{ money(docTotal, true) }}</span
+                <span
+                    v-if="doc.type === 'inventory'"
+                    class="ml-auto flex gap-4 font-mono font-semibold num"
+                    ><span
+                        >{{ t('stock.shortage') }}:
+                        <span :class="doc.shortage < 0 ? 'text-danger' : ''">{{
+                            money(doc.shortage, true)
+                        }}</span></span
+                    ><span
+                        >{{ t('stock.surplus') }}:
+                        <span :class="doc.surplus > 0 ? 'text-ok' : ''">{{
+                            money(doc.surplus, true)
+                        }}</span></span
                     ></span
+                >
+                <span v-else class="ml-auto font-mono font-semibold num"
+                    >{{ t('stock.total') }}: {{ money(doc.total, true) }}</span
                 >
                 <Link
                     :href="route('stock.history')"
@@ -308,7 +309,11 @@ const docTotal = computed(() =>
                                 colspan="7"
                                 class="px-4 py-12 text-center text-ink-3"
                             >
-                                {{ t('stock.no_movements') }}
+                                {{
+                                    doc?.type === 'inventory'
+                                        ? t('stock.inventory_all_matched')
+                                        : t('stock.no_movements')
+                                }}
                             </td>
                         </tr>
                     </tbody>

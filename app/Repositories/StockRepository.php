@@ -3,6 +3,7 @@
 namespace App\Repositories;
 
 use App\Models\Branch;
+use App\Models\StockDocument;
 use App\Models\StockMovement;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -42,6 +43,17 @@ class StockRepository
                     'to_buy' => $min > 0 && $qty < $min ? round($min - $qty, 3) : 0.0,
                 ];
             });
+    }
+
+    /** Документ текущего филиала с итогами: у инвентаризации недостача и излишек отдельно. */
+    public function document(int $id): ?StockDocument
+    {
+        return StockDocument::query()
+            ->with('user:id,name')
+            ->withSum(['movements as shortage' => fn (Builder $q) => $q->where('amount', '<', 0)], 'amount')
+            ->withSum(['movements as surplus' => fn (Builder $q) => $q->where('amount', '>', 0)], 'amount')
+            ->where('branch_id', Branch::currentId())
+            ->find($id);
     }
 
     /**

@@ -13,6 +13,7 @@ use App\Models\Order;
 use App\Models\Payment;
 use App\Models\Product;
 use App\Models\StockBalance;
+use App\Models\StockDocument;
 use App\Models\StockMovement;
 use App\Services\StockService;
 use Illuminate\Support\Str;
@@ -160,6 +161,16 @@ it('«Нужно закупить»: ниже минимума, сколько �
     $this->get(route('stock.to-buy.export'))->assertOk();
 });
 
+it('«Нужно закупить» в Excel: дробные количества без округления до десятых', function () {
+    $saffron = Product::factory()->create(['unit' => 'kg', 'price' => 2_000_000]);
+    $this->post(route('stock.receipts.store'), ['lines' => [['product_id' => $saffron->id, 'quantity' => '0,035', 'price' => 20000]]]);
+    $this->put(route('stock.minimum', $saffron), ['min' => 0.1])->assertSessionHasNoErrors();
+
+    $xlsx = $this->get(route('stock.to-buy.export'))->assertOk()->getContent();
+
+    expect($xlsx)->toMatch('#<c r="C2"><v>0\.035</v></c><c r="D2"><v>0\.1</v></c><c r="E2"><v>0\.065</v></c>#');
+});
+
 it('история показывает документ с расчётным и фактическим остатком', function () {
     $flour = Product::factory()->create(['unit' => 'kg', 'price' => 2000]);
     $this->post(route('stock.receipts.store'), ['lines' => [['product_id' => $flour->id, 'quantity' => 10, 'price' => 20]]]);
@@ -172,11 +183,40 @@ it('история показывает документ с расчётным �
             ->where('movements.data.0.balance_after', 7));
 });
 
-it('продукт с историей склада удалить нельзя', function () {
-    $p = Product::factory()->create();
+it('продукт с историей склада удалить нельзя, и единицу ему не сменить', function () {
+    $p = Product::factory()->create(['unit' => 'kg']);
     $this->post(route('stock.receipts.store'), ['lines' => [['product_id' => $p->id, 'quantity' => 1, 'price' => 1]]]);
 
+    $this->get(route('costing.products.index'))
+        ->assertInertia(fn ($page) => $page->where('products.0.has_history', true));
     $this->delete(route('costing.products.destroy', $p))->assertSessionHasErrors('product');
+    $this->put(route('costing.products.update', $p), ['name_tm' => $p->name_tm, 'name_ru' => $p->name_ru, 'unit' => 'l', 'price' => '1'])
+        ->assertSessionHasErrors('unit');
+});
+
+it('документ показывает итоги из самого документа; инвентаризация, где всё сошлось, тоже открывается', function () {
+    $flour = Product::factory()->create(['unit' => 'kg', 'price' => 2000]);
+    $oil = Product::factory()->create(['unit' => 'l', 'price' => 3000]);
+    $this->post(route('stock.receipts.store'), ['lines' => [
+        ['product_id' => $flour->id, 'quantity' => 10, 'price' => 20],
+        ['product_id' => $oil->id, 'quantity' => 5, 'price' => 30],
+    ]]);
+    $this->post(route('stock.inventory.store'), ['counts' => [
+        ['product_id' => $flour->id, 'actual' => 8], // −40 TMT
+        ['product_id' => $oil->id, 'actual' => 6],   // +30 TMT
+    ]]);
+    $this->post(route('stock.inventory.store'), ['counts' => [['product_id' => $flour->id, 'actual' => 8]]]);
+    [$mixed, $matched] = StockDocument::where('type', 'inventory')->orderBy('id')->pluck('id');
+
+    $this->get(route('stock.history', ['document' => $mixed]))
+        ->assertInertia(fn ($page) => $page
+            ->where('document.type', 'inventory')
+            ->where('document.shortage', -4000)
+            ->where('document.surplus', 3000)
+            ->has('movements.data', 2));
+    $this->get(route('stock.history', ['document' => $matched]))
+        ->assertInertia(fn ($page) => $page->where('document.id', $matched)->has('movements.data', 0));
+    $this->get(route('stock.history', ['document' => $matched + 100]))->assertNotFound();
 });
 
 it('без права «Остатки» склад закрыт; формы открываются', function () {
