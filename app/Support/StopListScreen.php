@@ -33,7 +33,8 @@ class StopListScreen
                     'mode' => $e->mode->value,
                     'until' => $e->until?->toIso8601String(),
                     'author' => $e->author?->name,
-                    'created_at' => $e->created_at?->toIso8601String(),
+                    // Когда поставили или последний раз поменяли срок — вместе с автором этого действия.
+                    'changed_at' => $e->updated_at?->toIso8601String(),
                 ];
             })->values(),
             'categories' => CategoryResource::collection($this->menu->categoriesWithDishes()),

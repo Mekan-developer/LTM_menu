@@ -23,4 +23,10 @@ class StopRequest extends FormRequest
             'until' => ['nullable', 'required_if:mode,until_time', 'date', 'after:now'],
         ];
     }
+
+    /** @return array<string, string> */
+    public function messages(): array
+    {
+        return ['until.after' => __('crm.stop.until_past')];
+    }
 }
