@@ -38,7 +38,8 @@ class SettingsRequest extends FormRequest
             'online_delivery' => ['required', 'boolean'],
             'delivery_open_from' => ['nullable', 'required_with:delivery_open_until', 'date_format:H:i'],
             'delivery_open_until' => ['nullable', 'required_with:delivery_open_from', 'date_format:H:i', 'different:delivery_open_from'],
-            'restaurant_phone' => ['nullable', 'string', 'max:32'],
+            // Клиент звонит по нему из приложения — только цифры, «+», пробелы, скобки и дефисы.
+            'restaurant_phone' => ['nullable', 'string', 'max:32', 'regex:/^\+?[0-9][0-9 ()-]{4,}$/'],
             'bonus_enabled' => ['required', 'boolean'],
             'bonus_accrual_percent' => ['required', 'integer', 'min:0', 'max:100'],
             'bonus_max_spend_percent' => ['required', 'integer', 'min:0', 'max:100'],
