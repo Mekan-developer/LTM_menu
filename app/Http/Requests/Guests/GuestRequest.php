@@ -39,6 +39,7 @@ class GuestRequest extends FormRequest
         return [
             'phone.regex' => __('crm.guests.phone_invalid'),
             'phone.unique' => __('crm.guests.phone_taken'),
+            'birthday.before' => __('crm.guests.birthday_future'),
         ];
     }
 }

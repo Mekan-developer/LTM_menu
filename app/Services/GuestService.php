@@ -41,9 +41,16 @@ class GuestService
         return $guest;
     }
 
-    /** Заказы и отзывы остаются в отчётах, только без привязки к гостю. */
+    /**
+     * Заказы и отзывы остаются в отчётах, только без привязки к гостю.
+     * Бронь без гостя — без имени и телефона, поэтому гостя с бронями не удаляем (как и в схеме БД).
+     */
     public function delete(Guest $guest): void
     {
+        if ($guest->bookings()->exists()) {
+            throw ValidationException::withMessages(['guest' => __('crm.guests.has_bookings')]);
+        }
+
         $guest->tokens()->delete();
         $guest->delete();
     }
@@ -65,7 +72,7 @@ class GuestService
 
         if ($guest !== null) {
             // Гость назвал имя, а в базе заглушка — уточняем.
-            if (filled($name) && $guest->name === __('crm.guests.unnamed')) {
+            if (filled($name) && $guest->hasPlaceholderName()) {
                 $guest->update(['name' => trim((string) $name)]);
             }
 
@@ -94,11 +101,12 @@ class GuestService
     {
         $rows = $this->guests->forExport();
         $xlsx = (new XlsxWriter(__('crm.guests.title')))
-            ->setWidths([28, 16, 12, 32, 32, 10, 14, 12, 12])
+            ->setWidths([28, 16, 12, 32, 32, 10, 14, 12, 12, 12])
             ->addHeader([
                 __('crm.guests.name'), __('crm.guests.phone'), __('crm.guests.birthday'),
                 __('crm.guests.address'), __('crm.guests.comment'), __('crm.guests.visits'),
                 __('crm.guests.spent'), __('crm.guests.last_visit'), __('crm.guests.since'),
+                __('crm.guests.bonus_balance'),
             ]);
 
         foreach ($rows as $g) {
@@ -113,6 +121,7 @@ class GuestService
                 ['v' => ((int) $g->getAttribute('spent')) / 100, 's' => 'money'],
                 $last ? Carbon::parse($last)->format('d.m.Y') : null,
                 $g->created_at?->format('d.m.Y'),
+                ['v' => $g->bonus_balance / 100, 's' => 'money'],
             ]);
         }
 

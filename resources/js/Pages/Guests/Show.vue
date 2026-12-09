@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue';
-import { Link, router } from '@inertiajs/vue3';
+import { Link, router, usePage } from '@inertiajs/vue3';
 import AdminLayout from '@/Layouts/AdminLayout.vue';
 import Btn from '@/Components/Btn.vue';
 import Badge from '@/Components/Badge.vue';
@@ -27,10 +27,33 @@ const props = defineProps({
 });
 const { t } = useI18n();
 
+const page = usePage();
+const canOrders = computed(
+    () => page.props.auth.user?.permissions?.includes('orders') ?? false,
+);
+const canBookings = computed(
+    () => page.props.auth.user?.permissions?.includes('bookings') ?? false,
+);
+
 const editing = ref(false);
+// Бронь без гостя теряет имя и телефон — гостя с бронями сервер не удалит.
+const deleteBlock = computed(() =>
+    props.bookings.length ? t('guests.has_bookings') : null,
+);
+const deleteError = ref(null);
 const remove = () => {
-    if (window.confirm(t('guests.confirm_delete', { name: props.guest.name })))
-        router.delete(route('guests.destroy', props.guest.id));
+    deleteError.value = null;
+    const question = props.guest.bonus_balance
+        ? t('guests.confirm_delete_bonus', {
+              name: props.guest.name,
+              sum: money(props.guest.bonus_balance),
+          })
+        : t('guests.confirm_delete', { name: props.guest.name });
+    if (window.confirm(question))
+        router.delete(route('guests.destroy', props.guest.id), {
+            preserveScroll: true,
+            onError: (e) => (deleteError.value = e.guest ?? null),
+        });
 };
 
 const tiles = computed(() => [
@@ -91,13 +114,25 @@ const avgRating = computed(() =>
                             t('common.edit')
                         }}</Btn
                     >
-                    <Btn variant="ghost" @click="remove">{{
-                        t('common.delete')
-                    }}</Btn>
+                    <Btn
+                        variant="ghost"
+                        :disabled="deleteBlock !== null"
+                        :title="deleteBlock ?? ''"
+                        @click="remove"
+                        >{{ t('common.delete') }}</Btn
+                    >
                 </div>
             </div>
 
-            <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <p
+                v-if="deleteError"
+                class="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger"
+                role="alert"
+            >
+                {{ deleteError }}
+            </p>
+
+            <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
                 <div
                     v-for="k in tiles"
                     :key="k.label"
@@ -172,6 +207,18 @@ const avgRating = computed(() =>
                                     <td
                                         class="px-4 font-mono text-xs text-ink-2"
                                     >
+                                        <Link
+                                            v-if="canOrders"
+                                            :href="
+                                                route('orders.index', {
+                                                    show: o.id,
+                                                })
+                                            "
+                                            class="text-ink hover:underline"
+                                            >№{{ o.id }}</Link
+                                        >
+                                        <span v-else>№{{ o.id }}</span>
+                                        ·
                                         {{
                                             o.paid_at
                                                 ? dateTime(o.paid_at)
@@ -242,7 +289,17 @@ const avgRating = computed(() =>
                             :key="bk.id"
                             class="flex items-center justify-between gap-3 border-t border-line px-4 py-2.5 text-sm first:border-t-0"
                         >
-                            <span class="font-mono text-xs text-ink-2">{{
+                            <Link
+                                v-if="canBookings"
+                                :href="
+                                    route('bookings.index', {
+                                        date: bk.starts_at.slice(0, 10),
+                                    })
+                                "
+                                class="font-mono text-xs text-ink-2 hover:text-ink hover:underline"
+                                >{{ dateTime(bk.starts_at) }}</Link
+                            >
+                            <span v-else class="font-mono text-xs text-ink-2">{{
                                 dateTime(bk.starts_at)
                             }}</span>
                             <span class="flex-1"

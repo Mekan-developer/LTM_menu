@@ -1,10 +1,12 @@
 <?php
 
+use App\Enums\BookingStatus;
 use App\Enums\OrderItemStatus;
 use App\Enums\OrderSource;
 use App\Enums\OrderStatus;
 use App\Enums\SystemRole;
 use App\Models\ActionLog;
+use App\Models\Booking;
 use App\Models\DiningTable;
 use App\Models\Guest;
 use App\Models\Order;
@@ -103,13 +105,15 @@ it('раздел гостей закрыт официанту, экспорт �
 });
 
 it('владелец выгружает базу гостей в Excel, выгрузка пишется в журнал', function () {
-    Guest::factory()->count(3)->create();
+    Guest::factory()->count(2)->create();
+    Guest::factory()->create(['bonus_balance' => 1250]);
 
     $response = $this->actingAs(staff(SystemRole::Owner))->get(route('guests.export'));
 
     $response->assertOk()
         ->assertHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     expect(substr($response->getContent(), 0, 2))->toBe('PK')
+        ->and($response->getContent())->toMatch('/<c r="J\d+" s="\d+"><v>12\.5<\/v><\/c>/')
         ->and(ActionLog::where('action', 'guests_exported')->sole()->payload)->toMatchArray(['count' => 3]);
 });
 
@@ -124,4 +128,24 @@ it('после удаления гостя его заказы остаются'
     expect(Guest::count())->toBe(0)
         ->and(Order::sole()->guest_id)->toBeNull()
         ->and(Order::sole()->status)->toBe(OrderStatus::Paid);
+});
+
+it('гостя с бронями не удалить — объясняем почему, а не падаем', function () {
+    $guest = Guest::factory()->create();
+    Booking::create([
+        'guest_id' => $guest->id, 'starts_at' => now()->subDay(), 'ends_at' => now()->subDay()->addHours(2),
+        'guests_count' => 2, 'status' => BookingStatus::Arrived->value, 'source' => 'staff',
+    ]);
+
+    $this->actingAs(staff(SystemRole::HallAdmin))
+        ->delete(route('guests.destroy', $guest))
+        ->assertSessionHasErrors('guest');
+
+    expect(Guest::count())->toBe(1);
+});
+
+it('день рождения в будущем не принимается, ошибка — человеческим текстом', function () {
+    $this->actingAs(staff(SystemRole::HallAdmin))
+        ->post(route('guests.store'), ['name' => 'Aýna', 'phone' => '+99365123456', 'birthday' => now()->addYear()->toDateString()])
+        ->assertSessionHasErrors(['birthday' => __('crm.guests.birthday_future')]);
 });
