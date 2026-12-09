@@ -28,9 +28,9 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->trustProxies(at: '*');
 
         $middleware->web(append: [
+            LogoutBlockedUser::class,
             SetLocale::class,
             HandleInertiaRequests::class,
-            LogoutBlockedUser::class,
             AddLinkHeadersForPreloadedAssets::class,
         ]);
 
