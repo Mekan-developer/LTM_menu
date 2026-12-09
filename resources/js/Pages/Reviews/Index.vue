@@ -10,6 +10,7 @@ const props = defineProps({
     filter: { type: Object, required: true },
     stats: { type: Object, required: true },
     reviews: { type: Object, required: true },
+    canOrders: { type: Boolean, default: false },
 });
 
 const { t } = useI18n();
@@ -34,6 +35,11 @@ const bars = computed(() => {
         width: `${((d[r] ?? 0) / max) * 100}%`,
     }));
 });
+// Где был заказ: стол в зале, доставка или самовывоз.
+const where = (r) =>
+    r.channel && r.channel !== 'hall'
+        ? t(`delivery.type_${r.channel}`)
+        : `${t('tables.table')} ${r.table ?? '—'}`;
 const avg = computed(() =>
     props.stats.avg === null
         ? '—'
@@ -93,6 +99,7 @@ const avg = computed(() =>
                 <button
                     type="button"
                     class="h-8 rounded-sm border px-3 text-[13px]"
+                    :aria-pressed="!filter.low"
                     :class="
                         !filter.low
                             ? 'border-ink bg-ink text-paper'
@@ -105,6 +112,7 @@ const avg = computed(() =>
                 <button
                     type="button"
                     class="h-8 rounded-sm border px-3 text-[13px]"
+                    :aria-pressed="Boolean(filter.low)"
                     :class="
                         filter.low
                             ? 'border-ink bg-ink text-paper'
@@ -155,19 +163,37 @@ const avg = computed(() =>
                             dateTime(r.submitted_at)
                         }}</span>
                     </div>
-                    <p v-if="r.comment" class="text-[15px] leading-[22px]">
+                    <p
+                        v-if="r.comment"
+                        class="text-[15px] leading-[22px] break-words"
+                    >
                         «{{ r.comment }}»
                     </p>
                     <p v-else class="text-sm text-ink-3">
                         {{ t('reviews.no_comment') }}
                     </p>
-                    <span class="text-[13px] text-ink-2"
-                        >{{ t('tables.table') }} {{ r.table ?? '—' }} · #{{
-                            r.order_id
-                        }}
-                        · {{ money(r.total ?? 0, true) }} ·
-                        {{ r.waiter ?? t('waiter.no_waiter') }}</span
+                    <span
+                        class="flex flex-wrap items-center gap-x-1.5 text-[13px] text-ink-2"
                     >
+                        <span>{{ where(r) }}</span><span aria-hidden="true"
+                            >·</span
+                        >
+                        <Link
+                            v-if="canOrders"
+                            :href="route('orders.index', { show: r.order_id })"
+                            class="font-mono underline-offset-2 hover:underline"
+                            >#{{ r.order_id }}</Link
+                        >
+                        <span v-else class="font-mono">#{{ r.order_id }}</span>
+                        <template v-if="r.total !== null"
+                            ><span aria-hidden="true">·</span
+                            ><span class="num">{{
+                                money(r.total, true)
+                            }}</span></template
+                        >
+                        <span aria-hidden="true">·</span>
+                        <span>{{ r.waiter ?? t('waiter.no_waiter') }}</span>
+                    </span>
                 </article>
                 <p
                     v-if="!reviews.data.length"
@@ -177,18 +203,27 @@ const avg = computed(() =>
                 </p>
             </div>
 
-            <div v-if="reviews.last_page > 1" class="flex justify-end gap-2">
+            <div
+                v-if="reviews.last_page > 1"
+                class="flex items-center justify-end gap-3"
+            >
+                <span class="text-sm text-ink-2 num">{{
+                    t('reviews.page', {
+                        n: reviews.current_page,
+                        m: reviews.last_page,
+                    })
+                }}</span>
                 <Link
                     v-if="reviews.current_page > 1"
                     :href="pageUrl(reviews.current_page - 1)"
                     class="inline-flex h-9 items-center rounded-md border border-line px-3 text-sm"
-                    >←</Link
+                    >← {{ t('reviews.newer') }}</Link
                 >
                 <Link
                     v-if="reviews.current_page < reviews.last_page"
                     :href="pageUrl(reviews.current_page + 1)"
                     class="inline-flex h-9 items-center rounded-md border border-line px-3 text-sm"
-                    >→</Link
+                    >{{ t('reviews.older') }} →</Link
                 >
             </div>
         </div>
