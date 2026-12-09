@@ -175,9 +175,8 @@ const avg = computed(() =>
                     <span
                         class="flex flex-wrap items-center gap-x-1.5 text-[13px] text-ink-2"
                     >
-                        <span>{{ where(r) }}</span><span aria-hidden="true"
-                            >·</span
-                        >
+                        <span>{{ where(r) }}</span
+                        ><span aria-hidden="true">·</span>
                         <Link
                             v-if="canOrders"
                             :href="route('orders.index', { show: r.order_id })"

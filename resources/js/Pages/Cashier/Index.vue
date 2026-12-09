@@ -186,9 +186,8 @@ const methods = ['cash', 'card', 'mixed'];
 const page = usePage();
 const paidId = computed(
     () =>
-        Number(
-            new URLSearchParams(page.url.split('?')[1] ?? '').get('paid'),
-        ) || null,
+        Number(new URLSearchParams(page.url.split('?')[1] ?? '').get('paid')) ||
+        null,
 );
 const lastPaid = computed(() =>
     paidId.value
@@ -269,7 +268,8 @@ const receiveCash = () =>
                         money(o.total)
                     }}</span>
                     <span class="text-xs text-ink-2"
-                        >{{ o.waiter?.name ?? '—' }} · {{ openedAt(o, true) }}</span
+                        >{{ o.waiter?.name ?? '—' }} ·
+                        {{ openedAt(o, true) }}</span
                     >
                     <span
                         class="text-right font-mono text-[11px]"
@@ -409,8 +409,7 @@ const receiveCash = () =>
                     <div class="flex flex-wrap items-end justify-between gap-3">
                         <div class="flex flex-col gap-0.5">
                             <span class="font-mono text-xs text-ink-3"
-                                >#{{ selected.id }} ·
-                                {{ openedAt(selected) }} ·
+                                >#{{ selected.id }} · {{ openedAt(selected) }} ·
                                 {{ selected.waiter?.name ?? '—' }}</span
                             >
                             <h2
@@ -536,7 +535,9 @@ const receiveCash = () =>
                     class="rounded-lg border border-dashed border-ink-3 bg-surface p-10 text-center text-sm text-ink-2"
                 >
                     {{
-                        selectedGone ? t('cashier.gone') : t('cashier.pick_bill')
+                        selectedGone
+                            ? t('cashier.gone')
+                            : t('cashier.pick_bill')
                     }}
                 </p>
 
@@ -850,7 +851,9 @@ const receiveCash = () =>
                     class="mt-auto"
                     size="xxl"
                     block
-                    :disabled="!total || overLimit || bonusTooMuch || unsent > 0"
+                    :disabled="
+                        !total || overLimit || bonusTooMuch || unsent > 0
+                    "
                     :loading="form.processing"
                     @click="pay"
                 >

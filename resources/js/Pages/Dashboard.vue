@@ -206,14 +206,16 @@ const weekTotal = computed(() =>
                         <div class="flex justify-between gap-2">
                             <span class="text-ink-2">{{
                                 t('dash.cash_today')
-                            }}</span><span class="font-mono num">{{
+                            }}</span
+                            ><span class="font-mono num">{{
                                 money(today.cash)
                             }}</span>
                         </div>
                         <div class="flex justify-between gap-2">
                             <span class="text-ink-2">{{
                                 t('dash.card_today')
-                            }}</span><span class="font-mono num">{{
+                            }}</span
+                            ><span class="font-mono num">{{
                                 money(today.card)
                             }}</span>
                         </div>
