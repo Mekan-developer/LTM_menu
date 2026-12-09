@@ -28,7 +28,8 @@ class AuthService
             ]);
         }
 
-        $user = User::query()->where('login', $login)->first();
+        // Логины хранятся строчными; телефон сам делает первую букву заглавной.
+        $user = User::query()->where('login', Str::lower(trim($login)))->first();
 
         if ($user === null || ! Hash::check($password, $user->password)) {
             RateLimiter::hit($key, $lockSeconds);

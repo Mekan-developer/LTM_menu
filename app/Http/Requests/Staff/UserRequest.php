@@ -13,6 +13,14 @@ class UserRequest extends FormRequest
         return true;
     }
 
+    /** Логин без учёта регистра: «Merdan» и «merdan» — один сотрудник. */
+    protected function prepareForValidation(): void
+    {
+        if (is_string($this->input('login'))) {
+            $this->merge(['login' => mb_strtolower(trim($this->input('login')))]);
+        }
+    }
+
     /** @return array<string, mixed> */
     public function rules(): array
     {

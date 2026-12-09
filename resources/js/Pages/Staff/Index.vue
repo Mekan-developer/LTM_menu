@@ -6,6 +6,7 @@ import Btn from '@/Components/Btn.vue';
 import Badge from '@/Components/Badge.vue';
 import TextInput from '@/Components/TextInput.vue';
 import Icon from '@/Components/Icon.vue';
+import Modal from '@/Components/Modal.vue';
 import { useI18n } from '@/i18n';
 
 const props = defineProps({ users: { type: Array, default: () => [] } });
@@ -22,8 +23,26 @@ const rows = computed(() => {
     );
 });
 
-const toggle = (u) =>
-    router.post(route('staff.toggle', u.id), {}, { preserveScroll: true });
+const busy = ref(false);
+const post = (u, onSuccess) =>
+    router.post(
+        route('staff.toggle', u.id),
+        {},
+        {
+            preserveScroll: true,
+            onStart: () => (busy.value = true),
+            onFinish: () => (busy.value = false),
+            onSuccess,
+        },
+    );
+
+// Блокировка сразу выкидывает сотрудника из системы — спрашиваем. Разблокировка — без вопроса.
+const blocking = ref(null);
+const toggle = (u) => (u.is_active ? (blocking.value = u) : post(u));
+const confirmBlock = () =>
+    post(blocking.value, () => {
+        blocking.value = null;
+    });
 </script>
 
 <template>
@@ -111,6 +130,7 @@ const toggle = (u) =>
                                         v-if="u.id !== $page.props.auth.user.id"
                                         variant="ghost"
                                         size="sm"
+                                        :disabled="busy"
                                         @click="toggle(u)"
                                         >{{
                                             u.is_active
@@ -125,5 +145,23 @@ const toggle = (u) =>
                 </table>
             </div>
         </div>
+
+        <Modal
+            :show="blocking !== null"
+            :title="t('staff.block_title')"
+            @close="blocking = null"
+        >
+            <p v-if="blocking" class="text-sm">
+                {{ t('staff.block_confirm', { name: blocking.name }) }}
+            </p>
+            <template #footer>
+                <Btn variant="ghost" @click="blocking = null">{{
+                    t('common.cancel')
+                }}</Btn>
+                <Btn variant="danger" :loading="busy" @click="confirmBlock">{{
+                    t('staff.block')
+                }}</Btn>
+            </template>
+        </Modal>
     </AdminLayout>
 </template>

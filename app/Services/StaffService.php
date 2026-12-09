@@ -7,6 +7,7 @@ use App\Models\Role;
 use App\Models\User;
 use App\Repositories\StaffRepository;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /** Сотрудники и роли (ТЗ 1.3). Один сотрудник = одна роль. */
@@ -37,6 +38,11 @@ class StaffService
     {
         $this->assertCanEdit($user, $actor);
         $this->assertCanAssignRole((int) $data['role_id'], $actor);
+
+        // Иначе Владелец мог бы снять роль с себя, и в системе не осталось бы Владельца.
+        if ($user->id === $actor->id && (int) $data['role_id'] !== $user->role_id) {
+            throw ValidationException::withMessages(['role_id' => __('crm.staff.own_role')]);
+        }
 
         $payload = [
             'name' => $data['name'],
@@ -73,27 +79,53 @@ class StaffService
     /** @param list<string> $permissions */
     public function createRole(string $nameTm, string $nameRu, array $permissions, User $actor): Role
     {
-        $role = $this->staff->createRole(['name_tm' => $nameTm, 'name_ru' => $nameRu, 'is_system' => false]);
-        $this->staff->syncPermissions($role, $permissions);
-        $this->logger->log(ActionLogger::ROLE_PERMISSIONS_CHANGED, $role, ['permissions' => $permissions], $actor);
+        return DB::transaction(function () use ($nameTm, $nameRu, $permissions, $actor) {
+            $role = $this->staff->createRole(['name_tm' => $nameTm, 'name_ru' => $nameRu, 'is_system' => false]);
+            $this->changePermissions($role, $permissions, $actor);
 
-        return $role;
+            return $role;
+        });
     }
 
     /** @param list<string> $permissions */
     public function updateRole(Role $role, string $nameTm, string $nameRu, array $permissions, User $actor): Role
     {
-        // У роли «Владелец» все права есть всегда и не снимаются.
-        if (! $role->isOwner()) {
-            $this->staff->syncPermissions($role, $permissions);
-            $this->logger->log(ActionLogger::ROLE_PERMISSIONS_CHANGED, $role, ['permissions' => $permissions], $actor);
+        return DB::transaction(function () use ($role, $nameTm, $nameRu, $permissions, $actor) {
+            if (! $role->is_system) {
+                $role->update(['name_tm' => $nameTm, 'name_ru' => $nameRu]);
+            }
+
+            // У роли «Владелец» все права есть всегда и не снимаются.
+            if (! $role->isOwner()) {
+                $this->changePermissions($role, $permissions, $actor);
+            }
+
+            return $role;
+        });
+    }
+
+    /**
+     * В журнал — только если права правда изменились, и что именно: добавлено и снято.
+     *
+     * @param  list<string>  $permissions
+     */
+    private function changePermissions(Role $role, array $permissions, User $actor): void
+    {
+        $before = $role->exists ? $role->permissionKeys() : [];
+        $after = array_values(array_unique($permissions));
+        $added = array_values(array_diff($after, $before));
+        $removed = array_values(array_diff($before, $after));
+
+        if ($added === [] && $removed === []) {
+            return;
         }
 
-        if (! $role->is_system) {
-            $role->update(['name_tm' => $nameTm, 'name_ru' => $nameRu]);
-        }
-
-        return $role;
+        $this->staff->syncPermissions($role, $after);
+        $this->logger->log(ActionLogger::ROLE_PERMISSIONS_CHANGED, $role, [
+            'role' => $role->localizedName(),
+            'added' => $added,
+            'removed' => $removed,
+        ], $actor);
     }
 
     /** Роли из ТЗ удалить нельзя; роль с сотрудниками тоже. */
