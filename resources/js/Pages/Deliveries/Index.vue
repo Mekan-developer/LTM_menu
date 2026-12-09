@@ -1,6 +1,6 @@
 <script setup>
 import DeliveryAddress from '@/Components/DeliveryAddress.vue';
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { router, useForm } from '@inertiajs/vue3';
 import axios from 'axios';
 import AdminLayout from '@/Layouts/AdminLayout.vue';
@@ -14,9 +14,17 @@ import DeliveryCompleteModal from '@/Components/DeliveryCompleteModal.vue';
 import { useI18n } from '@/i18n';
 import { useRealtime } from '@/composables/useRealtime';
 import { useSound } from '@/composables/useSound';
-import { minutesSince, money, phone, time, toMinor } from '@/utils/format';
+import {
+    dateTime,
+    minutesSince,
+    money,
+    phone,
+    time,
+    toMinor,
+} from '@/utils/format';
 import Select from '@/Components/Select.vue';
 import MoneyInput from '@/Components/MoneyInput.vue';
+import { STALE_HOURS, isStale, sinceLabel } from '@/Components/Hall/hall.js';
 
 const props = defineProps({
     deliveries: { type: Array, default: () => [] },
@@ -77,27 +85,66 @@ const tone = (s) =>
         issued: 'muted',
         cancelled: 'danger',
     })[s] ?? 'neutral';
-const minutes = (d) =>
-    Math.max(0, Math.floor(minutesSince(d.created_at, now.value)));
+// До часа — «12 мин», дальше — «2:15», больше суток — «8 д».
+function age(d) {
+    const n = Math.max(0, Math.floor(minutesSince(d.created_at, now.value)));
+    return n < 60
+        ? t('delivery.minutes', { n })
+        : sinceLabel(d.created_at, now.value, t('hall.days_short'));
+}
+// Заказ висит больше 12 часов — скорее всего, его забыли закрыть.
+const stale = (d) => isStale(d.created_at, now.value);
 
 // --- Действия -------------------------------------------------------------------
+// Ошибка действия (курьер не на смене, заказ уже сменил статус) — под карточкой.
+const cardErrors = ref({});
+// Выбор курьера, который сервер не принял, должен вернуться к прежнему.
+const resetKey = ref(0);
 const act = (d, action, data = {}) =>
     router.post(
         route('deliveries.action', d.id),
         { action, ...data },
-        { preserveScroll: true },
+        {
+            preserveScroll: true,
+            onSuccess: () => delete cardErrors.value[d.id],
+            onError: (errors) => {
+                cardErrors.value[d.id] = Object.values(errors)[0];
+                resetKey.value++;
+            },
+        },
     );
-function cancel(d) {
-    const reason = window.prompt(
-        `${t('delivery.cancel_title', { n: d.order_id })}\n${t('delivery.cancel_reason')}`,
-    );
-    if (reason?.trim()) act(d, 'cancel', { reason: reason.trim() });
+
+// Отмена с причиной и стоимость доставки — в окне, а не в системном prompt.
+const dialog = ref(null); // { kind: 'cancel' | 'fee', d }
+const dialogForm = useForm({ reason: '', delivery_fee: '' });
+function openDialog(kind, d) {
+    dialogForm.reset();
+    dialogForm.clearErrors();
+    if (kind === 'fee') dialogForm.delivery_fee = money(d.delivery_fee);
+    dialog.value = { kind, d };
 }
-function editFee(d) {
-    const v = window.prompt(t('delivery.fee_tmt'), money(d.delivery_fee));
-    if (v !== null && v.trim() !== '')
-        act(d, 'fee', { delivery_fee: v.trim() });
+function submitDialog() {
+    const { kind, d } = dialog.value;
+    dialogForm
+        .transform((data) =>
+            kind === 'cancel'
+                ? { action: 'cancel', reason: data.reason.trim() }
+                : { action: 'fee', delivery_fee: data.delivery_fee },
+        )
+        .post(route('deliveries.action', d.id), {
+            preserveScroll: true,
+            onSuccess: () => {
+                delete cardErrors.value[d.id];
+                dialog.value = null;
+            },
+        });
 }
+const dialogError = computed(
+    () =>
+        dialogForm.errors.reason ??
+        dialogForm.errors.delivery_fee ??
+        dialogForm.errors.status,
+);
 const completing = ref(null);
 
 // --- Новый заказ по звонку ------------------------------------------------------
@@ -113,12 +160,14 @@ const form = useForm({
     items: [],
 });
 const knownGuest = ref(false);
+const guestNote = ref('');
 
 function openNew() {
     form.reset();
     form.clearErrors();
     form.delivery_fee = money(props.fee);
     knownGuest.value = false;
+    guestNote.value = '';
     creating.value = true;
     if (!props.menu) router.reload({ only: ['menu'], preserveScroll: true });
 }
@@ -131,6 +180,7 @@ async function lookupGuest() {
             params: { phone: form.phone },
         });
         knownGuest.value = Boolean(data);
+        guestNote.value = data?.comment ?? '';
         if (data) {
             if (!form.name) form.name = data.name;
             if (!form.address && data.address) form.address = data.address;
@@ -154,6 +204,9 @@ function addItem() {
     else form.items.push({ dish_id: pick.value, quantity: 1 });
     pick.value = null;
 }
+// Блюдо добавляется сразу при выборе — без лишнего нажатия «+».
+// После отрисовки: так список возвращается к «Добавить блюдо» и то же блюдо можно выбрать снова.
+watch(pick, (id) => id && addItem(), { flush: 'post' });
 const itemsTotal = computed(() =>
     form.items.reduce(
         (s, i) => s + (dishById(i.dish_id)?.price ?? 0) * i.quantity,
@@ -257,7 +310,8 @@ function save() {
                             :key="d.id"
                             class="flex flex-col gap-3 rounded-lg border bg-surface p-4"
                             :class="
-                                d.status === 'new'
+                                d.status === 'new' ||
+                                (g.key !== 'done' && stale(d))
                                     ? 'border-ochre'
                                     : 'border-line'
                             "
@@ -280,17 +334,23 @@ function save() {
                                 }}</Badge>
                                 <span
                                     class="ml-auto font-mono text-xs text-ink-3"
-                                    >{{ time(d.created_at) }}
+                                    >{{
+                                        stale(d)
+                                            ? dateTime(d.created_at)
+                                            : time(d.created_at)
+                                    }}
                                     <template v-if="g.key !== 'done'"
-                                        >·
-                                        {{
-                                            t('delivery.minutes', {
-                                                n: minutes(d),
-                                            })
-                                        }}</template
+                                        >· {{ age(d) }}</template
                                     ></span
                                 >
                             </div>
+
+                            <p
+                                v-if="g.key !== 'done' && stale(d)"
+                                class="rounded-md bg-ochre-soft px-3 py-2 text-xs text-ochre-ink"
+                            >
+                                {{ t('orders.stale', { h: STALE_HOURS }) }}
+                            </p>
 
                             <!-- Гость -->
                             <div class="flex flex-col gap-0.5 text-sm">
@@ -374,7 +434,7 @@ function save() {
                                                 'cancelled',
                                             ].includes(d.status)
                                         "
-                                        @click="editFee(d)"
+                                        @click="openDialog('fee', d)"
                                     >
                                         {{ t('delivery.fee') }}
                                         {{ money(d.delivery_fee) }}
@@ -403,6 +463,7 @@ function save() {
                                     t('delivery.courier')
                                 }}</span>
                                 <Select
+                                    :key="`${d.id}-${d.courier?.id}-${resetKey}`"
                                     class="flex-1"
                                     :model-value="d.courier?.id ?? ''"
                                     :aria-label="t('delivery.courier')"
@@ -514,10 +575,17 @@ function save() {
                                     size="sm"
                                     variant="ghost"
                                     class="ml-auto"
-                                    @click="cancel(d)"
+                                    @click="openDialog('cancel', d)"
                                     >{{ t('delivery.do_cancel') }}</Btn
                                 >
                             </div>
+                            <p
+                                v-if="cardErrors[d.id]"
+                                role="alert"
+                                class="-mt-1 text-sm text-danger"
+                            >
+                                {{ cardErrors[d.id] }}
+                            </p>
                         </article>
                     </div>
                 </section>
@@ -601,6 +669,15 @@ function save() {
                 >
                     {{ t('delivery.known_guest') }}
                 </p>
+                <p
+                    v-if="guestNote"
+                    class="sm:col-span-2 rounded-md bg-ochre-soft px-3 py-2 text-sm text-ochre-ink"
+                >
+                    <span class="font-semibold"
+                        >{{ t('delivery.guest_note') }}:</span
+                    >
+                    {{ guestNote }}
+                </p>
                 <div v-if="form.type === 'delivery'" class="sm:col-span-2">
                     <Field
                         :label="t('delivery.address')"
@@ -668,13 +745,6 @@ function save() {
                                 {{ money(dish.price) }}
                             </option>
                         </Select>
-                        <Btn
-                            variant="secondary"
-                            :disabled="!pick"
-                            :aria-label="t('delivery.add_dish')"
-                            @click="addItem"
-                            ><Icon name="plus" :size="14"
-                        /></Btn>
                     </div>
                     <div
                         v-for="(it, idx) in form.items"
@@ -686,6 +756,15 @@ function save() {
                             '#' + it.dish_id
                         }}</span>
                         <span class="flex items-center gap-1">
+                            <span
+                                class="mr-2 font-mono text-xs text-ink-3 num"
+                                >{{
+                                    money(
+                                        (dishById(it.dish_id)?.price ?? 0) *
+                                            it.quantity,
+                                    )
+                                }}</span
+                            >
                             <button
                                 type="button"
                                 class="size-7 rounded-sm border border-line"
@@ -741,6 +820,68 @@ function save() {
                     :loading="form.processing"
                     :disabled="!form.items.length"
                     >{{ t('delivery.add') }}</Btn
+                >
+            </template>
+        </Modal>
+
+        <!-- Отмена заказа или стоимость доставки -->
+        <Modal
+            :show="dialog !== null"
+            :title="
+                dialog?.kind === 'cancel'
+                    ? t('delivery.cancel_title', { n: dialog.d.order_id })
+                    : dialog
+                      ? t('delivery.fee_title', { n: dialog.d.order_id })
+                      : ''
+            "
+            @close="dialog = null"
+        >
+            <form
+                id="delivery-dialog"
+                class="flex flex-col gap-3"
+                @submit.prevent="submitDialog"
+            >
+                <Field
+                    v-if="dialog?.kind === 'cancel'"
+                    :label="t('delivery.cancel_reason')"
+                    for="dd-reason"
+                    :error="dialogError"
+                >
+                    <TextInput
+                        id="dd-reason"
+                        v-model="dialogForm.reason"
+                        maxlength="250"
+                        autofocus
+                    />
+                </Field>
+                <Field
+                    v-else
+                    :label="t('delivery.fee_tmt')"
+                    for="dd-fee"
+                    :error="dialogError"
+                >
+                    <MoneyInput id="dd-fee" v-model="dialogForm.delivery_fee" />
+                </Field>
+            </form>
+            <template #footer>
+                <Btn variant="ghost" @click="dialog = null">{{
+                    t('common.close')
+                }}</Btn>
+                <Btn
+                    type="submit"
+                    form="delivery-dialog"
+                    :variant="dialog?.kind === 'cancel' ? 'danger' : 'primary'"
+                    :loading="dialogForm.processing"
+                    :disabled="
+                        dialog?.kind === 'cancel'
+                            ? !dialogForm.reason.trim()
+                            : dialogForm.delivery_fee.trim() === ''
+                    "
+                    >{{
+                        dialog?.kind === 'cancel'
+                            ? t('delivery.do_cancel_order')
+                            : t('common.save')
+                    }}</Btn
                 >
             </template>
         </Modal>

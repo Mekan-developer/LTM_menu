@@ -85,12 +85,20 @@ class DeliveryController extends Controller
         return back()->with('success', __('crm.delivery.delivered'));
     }
 
-    /** Подсказка по телефону: гость уже есть в базе — подставляем имя и адрес. */
+    /** Подсказка по телефону: гость уже есть в базе — подставляем имя и адрес, показываем комментарий из карточки. */
     public function guest(Request $request): JsonResponse
     {
         $phone = Phone::normalize($request->string('phone')->value());
         $guest = $phone ? $this->guests->findByPhone($phone) : null;
 
-        return response()->json($guest ? ['name' => $guest->name, 'address' => $guest->address] : null);
+        if ($guest === null) {
+            return response()->json(null);
+        }
+
+        return response()->json([
+            'name' => $guest->hasPlaceholderName() ? null : $guest->name,
+            'address' => $guest->address,
+            'comment' => $guest->comment,
+        ]);
     }
 }

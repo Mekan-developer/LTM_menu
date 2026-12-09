@@ -188,6 +188,32 @@ it('стоимость доставки меняется в заказе и пи
         ->and(ActionLog::query()->where('action', 'delivery_fee_changed')->exists())->toBeTrue();
 });
 
+it('«Завершены сегодня» — по времени вручения: приём наличных не возвращает вчерашний заказ', function () {
+    $yesterday = phoneOrder();
+    $yesterday->forceFill(['status' => DeliveryStatus::Delivered->value, 'finished_at' => now()->subDay()])->save();
+    // Кассир принял наличные сегодня — запись обновилась.
+    $yesterday->forceFill(['cash_received_at' => now()])->save();
+    $cancelledToday = phoneOrder();
+    deliveryAction($cancelledToday, 'cancel', ['reason' => 'Гость передумал']);
+    $active = phoneOrder();
+
+    $this->actingAs(staff(SystemRole::HallAdmin))->get(route('deliveries.index'))
+        ->assertInertia(fn ($p) => $p->where('deliveries', fn ($list) => collect($list)->pluck('id')->sort()->values()->all()
+            === [$cancelledToday->id, $active->id]));
+});
+
+it('подсказка по телефону отдаёт имя, адрес и комментарий из карточки гостя', function () {
+    Guest::factory()->create(['name' => 'Merdan', 'phone' => '+99361234567', 'address' => 'Oguzhan 12', 'comment' => 'Аллергия на орехи']);
+    Guest::factory()->create(['name' => __('crm.guests.unnamed'), 'phone' => '+99365000000']);
+    $this->actingAs(staff(SystemRole::HallAdmin));
+
+    $this->getJson(route('deliveries.guest', ['phone' => '61 23 45 67']))
+        ->assertExactJson(['name' => 'Merdan', 'address' => 'Oguzhan 12', 'comment' => 'Аллергия на орехи']);
+    // «Без имени» не подставляется в поле имени.
+    $this->getJson(route('deliveries.guest', ['phone' => '65000000']))->assertJsonPath('name', null);
+    $this->getJson(route('deliveries.guest', ['phone' => '65999999']))->assertExactJson([]);
+});
+
 it('официант не видит заказы доставки и не может их открыть', function () {
     $d = phoneOrder();
     $waiter = staff(SystemRole::Waiter);
