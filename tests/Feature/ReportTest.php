@@ -5,11 +5,14 @@ use App\Enums\OrderSource;
 use App\Enums\OrderStatus;
 use App\Enums\SystemRole;
 use App\Models\DiningTable;
+use App\Models\Dish;
+use App\Models\DishIngredient;
 use App\Models\Order;
+use App\Models\Product;
 use App\Services\ReportService;
 use Illuminate\Support\Str;
 
-function paidOrder(int $total, ?int $waiterId, string $name = 'Palaw', array $pay = []): Order
+function paidOrder(int $total, ?int $waiterId, string $name = 'Palaw', array $pay = [], ?int $dishId = null): Order
 {
     $order = Order::create([
         'public_token' => Str::random(32),
@@ -22,7 +25,7 @@ function paidOrder(int $total, ?int $waiterId, string $name = 'Palaw', array $pa
         'total' => $total,
     ]);
     $order->items()->create([
-        'name_tm' => $name, 'name_ru' => $name, 'price' => $total, 'quantity' => 1,
+        'dish_id' => $dishId, 'name_tm' => $name, 'name_ru' => $name, 'price' => $total, 'quantity' => 1,
         'station' => 'kitchen', 'status' => OrderItemStatus::Served->value, 'batch' => 1,
     ]);
 
@@ -67,6 +70,42 @@ it('загрузка зала отмечает занятый стол в нуж
     $load = $service->hallLoad($from, $to);
 
     expect($load['matrix'][now()->dayOfWeekIso - 1][(int) now()->format('G')])->toBeGreaterThan(0.0);
+});
+
+it('забытый открытым заказ занимает стол не дольше нескольких часов', function () {
+    $this->travelTo('2026-12-08 15:30:00');
+    $table = DiningTable::factory()->create();
+    Order::create([
+        'public_token' => Str::random(32), 'dining_table_id' => $table->id, 'source' => OrderSource::Waiter->value,
+        'status' => OrderStatus::Open->value, 'opened_at' => now()->subDays(3),
+    ]);
+
+    $service = app(ReportService::class);
+    [$from, $to] = $service->period('2026-12-01', '2026-12-08');
+    $load = $service->hallLoad($from, $to);
+    $busyHours = collect($load['matrix'])->flatten()->filter()->count();
+
+    expect($busyHours)->toBe(ReportService::MAX_STAY_HOURS + 1); // 15:30–21:30 того дня задевают 7 часовых клеток
+});
+
+it('отчёт «Блюда» считает прибыль по калькуляции, блюда без неё — в конце', function () {
+    $flour = Product::factory()->create(['unit' => 'kg', 'price' => 2000]);
+    $pie = Dish::factory()->create(['name_ru' => 'Пирожок']);
+    DishIngredient::create(['dish_id' => $pie->id, 'product_id' => $flour->id, 'quantity' => 0.5]); // 10 TMT
+    $tea = Dish::factory()->create(['name_ru' => 'Чай']); // без калькуляции
+    paidOrder(3000, null, 'Пирожок', dishId: $pie->id);
+    paidOrder(3000, null, 'Пирожок', dishId: $pie->id);
+    paidOrder(500, null, 'Чай', dishId: $tea->id);
+
+    $service = app(ReportService::class);
+    [$from, $to] = $service->period(null, null);
+    $dishes = $service->dishes($from, $to);
+
+    expect($dishes['profit'][0])->toMatchArray(['dish_id' => $pie->id, 'qty' => 2, 'amount' => 6000, 'cost' => 2000, 'profit' => 4000, 'share' => 33.3])
+        ->and($dishes['profit'][1])->toMatchArray(['dish_id' => $tea->id, 'cost' => null, 'profit' => null])
+        ->and($dishes['profit_totals'])->toBe(['amount' => 6000, 'cost' => 2000, 'profit' => 4000, 'share' => 33.3, 'without_recipe' => 1])
+        // Проданное попало в «самые продаваемые» — в «редких» его не повторяем.
+        ->and(array_column($dishes['rare'], 'dish_id'))->not->toContain($pie->id);
 });
 
 it('отчёты выгружаются в Excel (.xlsx)', function () {
@@ -118,4 +157,15 @@ it('телефоны гостей в отчёте видны только с п�
 
 it('отчёты закрыты без права «Отчёты»', function () {
     $this->actingAs(staff(SystemRole::Cashier))->get(route('reports.index'))->assertForbidden();
+});
+
+it('испорченная дата в адресе не уводит со страницы отчётов — берётся период по умолчанию', function () {
+    $this->actingAs(staff(SystemRole::Owner))
+        ->get(route('reports.index', ['from' => '2026-02-31', 'to' => 'abc']))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('period.to', now()->toDateString())
+            ->where('period.from', now()->subDays(6)->toDateString()));
+
+    $this->get(route('reports.export', ['report' => 'revenue', 'from' => '2026-02-31']))->assertOk();
 });

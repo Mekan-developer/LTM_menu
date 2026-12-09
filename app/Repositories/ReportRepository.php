@@ -4,8 +4,11 @@ namespace App\Repositories;
 
 use App\Enums\OrderItemStatus;
 use App\Enums\OrderStatus;
+use App\Models\Dish;
 use App\Models\OrderItem;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -34,6 +37,25 @@ class ReportRepository
     {
         // Занятые столы: заказы доставки и самовывоза стол не занимают.
         return DB::table('orders')->whereNull('deleted_at')->whereIn('status', OrderStatus::activeValues())->whereNotNull('dining_table_id')->count();
+    }
+
+    /**
+     * Занятые столы, заказ на которых открыт дольше $hours часов: скорее всего, его забыли закрыть.
+     *
+     * @return array{count: int, since: ?string}
+     */
+    public function staleActiveTables(int $hours): array
+    {
+        $row = DB::table('orders')
+            ->whereNull('deleted_at')
+            ->whereIn('status', OrderStatus::activeValues())
+            ->whereNotNull('dining_table_id')
+            ->where('opened_at', '<', now()->subHours($hours))
+            ->selectRaw('count(*) as n, min(opened_at) as since')
+            ->first();
+        $count = (int) ($row->n ?? 0);
+
+        return ['count' => $count, 'since' => $count > 0 ? Carbon::parse($row->since)->toDateString() : null];
     }
 
     public function tablesCount(): int
@@ -66,6 +88,17 @@ class ReportRepository
     public function activeDishes(): Collection
     {
         return DB::table('dishes')->where('is_active', true)->get(['id', 'name_tm', 'name_ru']);
+    }
+
+    /**
+     * Блюда с составом и продуктами — для себестоимости проданного.
+     *
+     * @param  list<int>  $ids
+     * @return EloquentCollection<int, Dish>
+     */
+    public function dishesWithRecipes(array $ids): EloquentCollection
+    {
+        return Dish::query()->with('ingredients.product')->whereIn('id', $ids)->get();
     }
 
     /**
