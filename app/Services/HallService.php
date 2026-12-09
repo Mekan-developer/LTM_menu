@@ -16,6 +16,7 @@ use App\Repositories\BookingRepository;
 use App\Repositories\HallRepository;
 use App\Repositories\OrderRepository;
 use App\Repositories\TableRepository;
+use App\Support\GuestLink;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -85,7 +86,7 @@ class HallService
                 'height' => (int) $r->height,
                 'rotation' => (int) $r->rotation,
                 // Ссылка QR нужна только редактору схемы (скачать / печать).
-                'qr_url' => $editor ? route('guest.menu', $r->qr_token) : null,
+                'qr_url' => $editor ? GuestLink::to('guest.menu', $r->qr_token) : null,
                 'status' => $status->value,
                 'mine' => $mine,
                 'details' => $details,
@@ -162,7 +163,7 @@ class HallService
             'number' => $table->number,
             'seats' => $table->seats,
             'hall_id' => $table->hall_id,
-            'qr_url' => route('guest.menu', $table->qr_token),
+            'qr_url' => GuestLink::to('guest.menu', $table->qr_token),
             'details' => $details,
             // Брони этого стола на сегодня; гостя видит только право «Брони».
             'bookings' => $viewer->hasPermission(Permission::Bookings)

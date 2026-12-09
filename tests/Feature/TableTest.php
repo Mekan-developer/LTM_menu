@@ -114,3 +114,11 @@ it('стол, убранный со схемы зала, удаляется мя
     expect(DiningTable::pluck('id')->all())->toBe([$kept->id])
         ->and(DiningTable::withTrashed()->find($gone->id)?->trashed())->toBeTrue();
 });
+
+it('QR стола ведёт на адрес из APP_URL, даже если админку открыли как localhost', function () {
+    config(['app.url' => 'http://192.168.1.10']);
+    $table = DiningTable::factory()->create(['hall_id' => $this->hall->id]);
+
+    $this->get('http://127.0.0.1:8000/tables')
+        ->assertInertia(fn ($page) => $page->where('tables.0.qr_url', "http://192.168.1.10/t/{$table->qr_token}"));
+});
