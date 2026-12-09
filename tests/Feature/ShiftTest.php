@@ -198,3 +198,98 @@ it('сотрудник видит свой график; без права «С�
         ->assertInertia(fn ($page) => $page->component('Shifts/Mine')->has('upcoming', 1));
     $this->actingAs($waiter)->get(route('shifts.index'))->assertForbidden();
 });
+
+it('забытый уход: на следующий день PIN отмечает приход, а часы вчерашней смены не накручиваются', function () {
+    auth()->logout();
+    $waiter = staff(SystemRole::Waiter, ['pin' => Hash::make('1234')]);
+    $monday = Shift::create(['branch_id' => 1, 'user_id' => $waiter->id, 'starts_at' => '2026-12-07 09:00', 'ends_at' => '2026-12-07 21:00']);
+    Shift::create(['branch_id' => 1, 'user_id' => $waiter->id, 'starts_at' => '2026-12-08 09:00', 'ends_at' => '2026-12-08 21:00']);
+
+    Carbon::setTestNow('2026-12-07 08:58');
+    $this->post(route('pin.clock'), ['user_id' => $waiter->id, 'pin' => '1234']);
+
+    Carbon::setTestNow('2026-12-08 08:55'); // ухода вчера не было
+    expect(app(ShiftService::class)->onShiftUserIds())->not->toContain($waiter->id);
+
+    $this->post(route('pin.clock'), ['user_id' => $waiter->id, 'pin' => '1234'])
+        ->assertSessionHas('success', fn ($m) => str_contains($m, __('crm.shifts.clocked_in', ['name' => $waiter->name, 'time' => '08:55'])));
+
+    $forgotten = Attendance::where('shift_id', $monday->id)->sole();
+    expect($forgotten->clock_out)->toBeNull()
+        ->and(Attendance::whereNull('clock_out')->count())->toBe(2);
+
+    $this->actingAs($this->admin)
+        ->get(route('shifts.index', ['week' => '2026-12-07', 'from' => '2026-12-07', 'to' => '2026-12-07']))
+        ->assertInertia(fn ($page) => $page
+            ->where('shifts.0.attendance.forgotten', true)
+            ->where('timesheet.rows.0.worked_minutes', 0)
+            ->where('timesheet.rows.0.forgotten', 1));
+});
+
+it('отметку нельзя внести на будущее время или поверх другой отметки того же сотрудника', function () {
+    $cook = staff(SystemRole::Cook);
+    $mark = fn (string $in, ?string $out) => $this->post(route('shifts.attendance'), [
+        'user_id' => $cook->id, 'clock_in' => $in, 'clock_out' => $out, 'reason' => 'забыл отметиться',
+    ]);
+
+    $mark('2026-12-07T10:00', null)->assertSessionHasErrors('clock_in');
+    $mark('2026-12-06T09:00', '2026-12-07T12:00')->assertSessionHasErrors('clock_out');
+
+    $mark('2026-12-06T09:00', '2026-12-06T18:00')->assertSessionHasNoErrors();
+    $mark('2026-12-06T17:00', '2026-12-06T22:00')->assertSessionHasErrors('clock_in');
+    $mark('2026-12-06T18:00', '2026-12-06T22:00')->assertSessionHasNoErrors();
+
+    expect(Attendance::count())->toBe(2);
+});
+
+it('прошлая неделя копируется без заблокированных сотрудников, и смену им поставить нельзя', function () {
+    $fired = staff(SystemRole::Waiter, ['is_active' => false]);
+    Shift::create(['branch_id' => 1, 'user_id' => $fired->id, 'starts_at' => '2026-12-01 09:00', 'ends_at' => '2026-12-01 18:00']);
+
+    $this->post(route('shifts.copy-week'), ['week' => '2026-12-07'])->assertSessionHasNoErrors();
+    $this->post(route('shifts.store'), ['user_id' => $fired->id, 'date' => '2026-12-08', 'start' => '09:00', 'end' => '18:00'])
+        ->assertSessionHasErrors('user_id');
+
+    expect(Shift::count())->toBe(1);
+});
+
+it('«Мой график»: ближайшие — только будущие, прошедшие показывают опоздание и пропуск, чужие смены не видны', function () {
+    $waiter = staff(SystemRole::Waiter);
+    $other = staff(SystemRole::Waiter);
+
+    Shift::create(['branch_id' => 1, 'user_id' => $waiter->id, 'starts_at' => '2026-12-07 00:30', 'ends_at' => '2026-12-07 06:00']); // сегодня, прошла, без отметки
+    $late = Shift::create(['branch_id' => 1, 'user_id' => $waiter->id, 'starts_at' => '2026-12-02 09:00', 'ends_at' => '2026-12-02 18:00']);
+    Attendance::create(['branch_id' => 1, 'user_id' => $waiter->id, 'shift_id' => $late->id, 'clock_in' => '2026-12-02 09:25', 'clock_out' => '2026-12-02 18:00']);
+    Shift::create(['branch_id' => 1, 'user_id' => $waiter->id, 'starts_at' => '2026-12-07 18:00', 'ends_at' => '2026-12-07 23:00']); // сегодня вечером
+    Shift::create(['branch_id' => 1, 'user_id' => $other->id, 'starts_at' => '2026-12-03 09:00', 'ends_at' => '2026-12-03 18:00']);
+    Shift::create(['branch_id' => 1, 'user_id' => $other->id, 'starts_at' => '2026-12-09 09:00', 'ends_at' => '2026-12-09 18:00']);
+
+    $this->actingAs($waiter)->get(route('my-shifts'))
+        ->assertInertia(fn ($page) => $page
+            ->has('upcoming', 1)
+            ->where('upcoming.0.starts_at', fn ($v) => str_contains($v, '2026-12-07T18:00'))
+            ->has('past', 2)
+            ->where('past.0.missed', true) // самая свежая сверху
+            ->where('past.1.late', 25)
+            ->where('past.1.missed', false)
+            ->where('month.missed', 1));
+});
+
+it('двойное нажатие на планшете — одна отметка: приход не превращается в мгновенный уход', function () {
+    auth()->logout();
+    $waiter = staff(SystemRole::Waiter, ['pin' => Hash::make('1234')]);
+
+    $this->post(route('pin.clock'), ['user_id' => $waiter->id, 'pin' => '1234']);
+    $this->post(route('pin.clock'), ['user_id' => $waiter->id, 'pin' => '1234'])->assertSessionHasNoErrors();
+
+    expect(Attendance::count())->toBe(1)
+        ->and(Attendance::sole()->clock_out)->toBeNull();
+
+    Carbon::setTestNow('2026-12-07 17:00');
+    $this->post(route('pin.clock'), ['user_id' => $waiter->id, 'pin' => '1234']);
+    $this->post(route('pin.clock'), ['user_id' => $waiter->id, 'pin' => '1234']);
+
+    // Уход один, а второе нажатие не открыло новый приход.
+    expect(Attendance::count())->toBe(1)
+        ->and(Attendance::sole()->clock_out)->not->toBeNull();
+});

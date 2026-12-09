@@ -23,7 +23,8 @@ class PatternRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'user_id' => ['required', 'integer', 'exists:users,id'],
+            // Смены ставятся только работающим сотрудникам.
+            'user_id' => ['required', 'integer', Rule::exists('users', 'id')->where('is_active', true)],
             'rule' => ['required', Rule::enum(ShiftRepeat::class)],
             'from' => ['required', 'date_format:Y-m-d'],
             'until' => ['required', 'date_format:Y-m-d', 'after_or_equal:from'],
