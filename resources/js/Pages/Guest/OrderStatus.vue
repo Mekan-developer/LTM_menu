@@ -28,10 +28,18 @@ async function poll() {
     }
 }
 
+// Вкладка в фоне не опрашивает сервер (у ресторана десятки гостей), а при возврате обновляется сразу.
+const tick = () => {
+    if (document.visibilityState === 'visible') poll();
+};
 onMounted(() => {
-    timer = setInterval(poll, 5000);
+    timer = setInterval(tick, 5000);
+    document.addEventListener('visibilitychange', tick);
 });
-onUnmounted(() => clearInterval(timer));
+onUnmounted(() => {
+    clearInterval(timer);
+    document.removeEventListener('visibilitychange', tick);
+});
 
 // Доставка и самовывоз (ТЗ 2.6) идут по статусу доставки, зал — по статусам блюд.
 const isDelivery = computed(() => (state.value.channel ?? 'hall') !== 'hall');

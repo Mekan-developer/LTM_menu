@@ -1,8 +1,9 @@
 <script setup>
 // Бронь на странице для гостей (ТЗ 2.2): без регистрации. Стол назначит администратор,
 // предзаказ уйдёт на кухню, когда гость придёт.
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { Head, useForm } from '@inertiajs/vue3';
+import FlashToast from '@/Components/FlashToast.vue';
 import LangSwitch from '@/Components/LangSwitch.vue';
 import { useI18n } from '@/i18n';
 import { date as fmtDate, money, time as fmtTime } from '@/utils/format';
@@ -24,14 +25,36 @@ for (let h = 10; h <= 23; h++)
     for (const m of ['00', '30'])
         times.push(`${String(h).padStart(2, '0')}:${m}`);
 
+// На сегодня — только время, которое ещё не прошло (за полчаса, чтобы успеть подтвердить).
+// Когда на сегодня мест по времени уже нет, сразу предлагаем завтра.
+function slotsFor(day) {
+    if (day !== today) return times;
+    const soon = new Date(Date.now() + 30 * 60000);
+    if (iso(soon) !== today) return [];
+    const min = `${String(soon.getHours()).padStart(2, '0')}:${String(soon.getMinutes()).padStart(2, '0')}`;
+    return times.filter((tm) => tm >= min);
+}
+const tomorrow = (() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    return iso(d);
+})();
+const firstDay = slotsFor(today).length ? today : tomorrow;
+const pickTime = (slots) => (slots.includes('19:00') ? '19:00' : slots[0]);
+
 const form = useForm({
-    date: today,
-    time: '19:00',
+    date: firstDay,
+    time: pickTime(slotsFor(firstDay)),
     guests_count: 2,
     name: '',
     phone: '',
     comment: '',
     items: [],
+});
+
+const slots = computed(() => slotsFor(form.date));
+watch(slots, (list) => {
+    if (list.length && !list.includes(form.time)) form.time = pickTime(list);
 });
 
 const showMenu = ref(false);
@@ -135,7 +158,7 @@ const submit = () =>
                             <input
                                 v-model="form.date"
                                 type="date"
-                                :min="today"
+                                :min="firstDay"
                                 class="field"
                             />
                         </label>
@@ -145,7 +168,7 @@ const submit = () =>
                             }}</span>
                             <select v-model="form.time" class="field">
                                 <option
-                                    v-for="tm in times"
+                                    v-for="tm in slots"
                                     :key="tm"
                                     :value="tm"
                                 >
@@ -366,6 +389,7 @@ const submit = () =>
                 </p>
             </form>
         </main>
+        <FlashToast />
     </div>
 </template>
 

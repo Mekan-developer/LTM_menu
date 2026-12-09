@@ -8,7 +8,13 @@ import { ZiggyVue } from '../../vendor/tightenco/ziggy';
 
 // Страницы MVP написаны на JS (<script setup>), Vite собирает их как есть.
 void createInertiaApp({
-    title: (title) => (title ? `${title} · CRM` : 'CRM'),
+    // Гостю «· CRM» в названии вкладки не нужен.
+    title: (title) =>
+        !title
+            ? 'CRM'
+            : /^\/(t\/|o\/|r\/|book$|delivery$)/.test(window.location.pathname)
+              ? title
+              : `${title} · CRM`,
     resolve: (name) =>
         resolvePageComponent(
             `./Pages/${name}.vue`,

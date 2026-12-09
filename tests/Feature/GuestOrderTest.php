@@ -292,8 +292,11 @@ it('запрос счёта официантом закрывает просьб
     $order = placeQrOrder(DiningTable::factory()->create(), [Dish::factory()->create()->id => 1]);
     callWaiter($order, 'bill');
     callWaiter($order, 'other');
+    $waiter = staff(SystemRole::Waiter);
+    // QR-заказ сначала подтверждён: с неподтверждёнными позициями счёт не запрашивается.
+    $this->actingAs($waiter)->post(route('waiter.qr.confirm', [$order, 1]))->assertSessionHasNoErrors();
 
-    $this->actingAs(staff(SystemRole::Waiter))->post(route('waiter.bill', $order));
+    $this->post(route('waiter.bill', $order))->assertSessionHasNoErrors();
 
     expect($order->openCalls()->pluck('type')->all())->toBe([WaiterCallType::Other]);
 });
