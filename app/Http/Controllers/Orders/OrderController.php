@@ -54,6 +54,8 @@ class OrderController extends Controller
             ],
             'trashDays' => (int) config('restaurant.trash_days'),
             'summary' => fn () => $this->orders->summary($from, $to, $filters),
+            // «Сейчас в работе» считает только заказы периода — о более старых незакрытых предупреждаем отдельно.
+            'olderActive' => fn () => $trash ? ['count' => 0, 'since' => null] : $this->orders->activeBefore($from),
             'orders' => function () use ($from, $to, $filters, $canGuests, $trash) {
                 $page = $trash ? $this->orders->trash($filters) : $this->orders->list($from, $to, $filters);
 
@@ -155,7 +157,8 @@ class OrderController extends Controller
         }
 
         return $this->row($o, $canGuests) + [
-            'hall' => $o->table?->hall ? ['name_tm' => $o->table->hall->name_tm, 'name_ru' => $o->table->hall->name_ru] : null,
+            'hall' => $o->table?->hall ? ['id' => $o->table->hall->id, 'name_tm' => $o->table->hall->name_tm, 'name_ru' => $o->table->hall->name_ru] : null,
+            'table_id' => $o->dining_table_id,
             'table_deleted' => (bool) $o->table?->trashed(),
             'guest_comment' => $o->guest_comment,
             'subtotal' => $o->subtotal,

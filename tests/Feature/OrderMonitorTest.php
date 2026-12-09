@@ -70,6 +70,35 @@ it('фильтрует по периоду, каналу, статусу и оф
         ->assertInertia(fn ($page) => $page->has('orders.data', 1)->where('orders.data.0.waiter', $waiter->name));
 });
 
+it('предупреждает о незакрытых заказах, открытых раньше периода', function () {
+    monitorOrder(['opened_at' => now()->subDays(9)]);
+    monitorOrder(['opened_at' => now()->subDays(3), 'status' => OrderStatus::BillRequested->value]);
+    monitorOrder(['opened_at' => now()->subDays(20), 'status' => OrderStatus::Paid->value]);
+    monitorOrder(['opened_at' => now()->subDays(30)])->delete();
+    monitorOrder(); // сегодняшний считается в сводке, а не здесь
+
+    $this->get(route('orders.index'))
+        ->assertInertia(fn ($page) => $page
+            ->where('summary.active', 1)
+            ->where('olderActive', ['count' => 2, 'since' => now()->subDays(9)->toDateString()]));
+
+    $this->get(route('orders.index', ['from' => now()->subDays(10)->toDateString()]))
+        ->assertInertia(fn ($page) => $page->where('summary.active', 3)->where('olderActive.count', 0));
+});
+
+it('неверный параметр в адресе отбрасывается, а не уводит со страницы', function () {
+    monitorOrder(['channel' => OrderChannel::Delivery->value, 'source' => OrderSource::Online->value]);
+    monitorOrder();
+
+    $this->get(route('orders.index', ['status' => 'foo', 'from' => '2026-13-40', 'channel' => 'delivery']))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('period.from', now()->toDateString())
+            ->where('filters.status', null)
+            ->where('filters.channel', 'delivery')
+            ->has('orders.data', 1));
+});
+
 it('ищет по номеру заказа, номеру стола, телефону и имени гостя', function () {
     $table = DiningTable::factory()->create(['hall_id' => Hall::factory()->create()->id, 'number' => '17']);
     $guest = Guest::factory()->create(['name' => 'Merdan Ataýew', 'phone' => '+99361234567']);

@@ -5,6 +5,8 @@ namespace App\Http\Requests\Orders;
 use App\Enums\OrderChannel;
 use App\Enums\OrderStatus;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
 /** Фильтры экрана «Все заказы». Неверный фильтр не ломает экран — просто не применяется. */
@@ -13,6 +15,19 @@ class OrderListRequest extends FormRequest
     public function authorize(): bool
     {
         return true;
+    }
+
+    /**
+     * Старая закладка или ручная правка адреса: неверный параметр отбрасываем,
+     * а не уводим на предыдущую страницу с ошибкой валидации.
+     */
+    protected function prepareForValidation(): void
+    {
+        $invalid = Validator::make($this->query(), $this->rules())->errors()->keys();
+
+        if ($invalid !== []) {
+            $this->query->replace(Arr::except($this->query(), $invalid));
+        }
     }
 
     /** @return array<string, mixed> */
