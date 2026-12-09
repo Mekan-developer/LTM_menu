@@ -1,7 +1,7 @@
 <script setup>
 // Полотно зала в режиме «Работа»: точечная сетка 20 px, абсолютное позиционирование.
 // На узком экране полотно уменьшается под ширину (transform: scale), иначе — прокрутка.
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import HallTable from './HallTable.vue';
 import HallElementView from './HallElementView.vue';
 import { box, useFitScale } from './hall';
@@ -30,13 +30,32 @@ const area = computed(() => {
 });
 
 const wrap = ref(null);
-const { scale } = useFitScale(wrap, () => area.value.w);
+const { scale } = useFitScale(wrap, () => area.value.w, 0.6);
 
 // Время «занят N мин» обновляется раз в 30 секунд.
 const now = ref(Date.now());
 let timer = null;
 onMounted(() => (timer = setInterval(() => (now.value = Date.now()), 30000)));
 onUnmounted(() => clearInterval(timer));
+
+// Схема шире экрана — тень у края, за которым есть ещё столы: иначе не видно, что её можно прокрутить.
+const more = ref({ left: false, right: false });
+function updateMore() {
+    const el = wrap.value;
+    if (!el) return;
+    more.value = {
+        left: el.scrollLeft > 4,
+        right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4,
+    };
+}
+let ro = null;
+onMounted(() => {
+    updateMore();
+    ro = new ResizeObserver(updateMore);
+    if (wrap.value) ro.observe(wrap.value);
+});
+onUnmounted(() => ro?.disconnect());
+watch([scale, area], () => nextTick(updateMore));
 
 const outer = computed(() => ({
     width: `${area.value.w * scale.value}px`,
@@ -45,32 +64,48 @@ const outer = computed(() => ({
 </script>
 
 <template>
-    <div ref="wrap" class="w-full overflow-auto">
-        <div :style="outer" class="relative">
-            <div
-                class="hall-grid absolute top-0 left-0 origin-top-left overflow-hidden rounded-lg border border-line"
-                :style="{
-                    width: `${area.w}px`,
-                    height: `${area.h}px`,
-                    transform: `scale(${scale})`,
-                }"
-            >
-                <HallElementView
-                    v-for="e in elements"
-                    :key="`e${e.id}`"
-                    :element="e"
-                />
-                <HallTable
-                    v-for="tb in tables"
-                    :key="tb.id"
-                    :table="tb"
-                    :selected="tb.id === selectedId"
-                    :picking="picking"
-                    :now="now"
-                    @select="$emit('select', $event)"
-                />
+    <div class="relative w-full">
+        <div
+            ref="wrap"
+            class="w-full overflow-auto"
+            @scroll.passive="updateMore"
+        >
+            <div :style="outer" class="relative">
+                <div
+                    class="hall-grid absolute top-0 left-0 origin-top-left overflow-hidden rounded-lg border border-line"
+                    :style="{
+                        width: `${area.w}px`,
+                        height: `${area.h}px`,
+                        transform: `scale(${scale})`,
+                    }"
+                >
+                    <HallElementView
+                        v-for="e in elements"
+                        :key="`e${e.id}`"
+                        :element="e"
+                    />
+                    <HallTable
+                        v-for="tb in tables"
+                        :key="tb.id"
+                        :table="tb"
+                        :selected="tb.id === selectedId"
+                        :picking="picking"
+                        :now="now"
+                        @select="$emit('select', $event)"
+                    />
+                </div>
             </div>
         </div>
+        <div
+            v-if="more.left"
+            class="pointer-events-none absolute inset-y-0 left-0 w-8 bg-gradient-to-r from-paper to-transparent"
+            aria-hidden="true"
+        />
+        <div
+            v-if="more.right"
+            class="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-paper to-transparent"
+            aria-hidden="true"
+        />
     </div>
 </template>
 

@@ -42,6 +42,8 @@ class HallController extends Controller
             ])->values(),
             'hallId' => $hall?->id,
             'board' => fn () => $hall ? $this->service->board($hall, $user) : ['tables' => [], 'elements' => [], 'revision' => ''],
+            // Редактору: номер нового стола не должен совпасть со столом другого зала.
+            'otherNumbers' => fn () => $hall && $user->hasPermission(Permission::Tables) ? $this->halls->numbersOutside($hall) : [],
             // Панель выбранного стола грузится частичной перезагрузкой (?table=ID).
             'detail' => fn () => $this->detail($hall, $tableId, $user),
             'waiters' => fn () => $user->hasPermission(Permission::TransferTables)

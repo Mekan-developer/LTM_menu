@@ -38,12 +38,17 @@ export const ELEMENT_PRESETS = {
 };
 
 // Масштаб полотна под ширину контейнера (только уменьшение), пересчёт по ResizeObserver.
-export function useFitScale(container, hallWidth) {
+// minScale — не мельче этого: дальше полотно прокручивается, чтобы столы оставались
+// читаемыми и в них можно было попасть пальцем.
+export function useFitScale(container, hallWidth, minScale = 0) {
     const scale = ref(1);
     let ro = null;
     const update = () => {
         const w = container.value?.clientWidth ?? 0;
-        scale.value = w && hallWidth() ? Math.min(1, w / hallWidth()) : 1;
+        scale.value =
+            w && hallWidth()
+                ? Math.max(minScale, Math.min(1, w / hallWidth()))
+                : 1;
     };
     onMounted(() => {
         update();
@@ -54,16 +59,22 @@ export function useFitScale(container, hallWidth) {
     return { scale, update };
 }
 
-// «12 мин», «1 ч 05» — сколько стол занят.
-export function sinceLabel(iso, now = Date.now()) {
+// Сколько стол занят: «12′», «1:05»; больше суток — «8 д», иначе «195:03» не прочитать.
+export function sinceLabel(iso, now = Date.now(), dayUnit = 'd') {
     if (!iso) return '';
     const min = Math.max(
         0,
         Math.floor((now - new Date(iso).getTime()) / 60000),
     );
     if (min < 60) return `${min}′`;
+    if (min >= 24 * 60) return `${Math.floor(min / (24 * 60))} ${dayUnit}`;
     return `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`;
 }
+
+// Заказ открыт так давно, что его, скорее всего, забыли закрыть.
+export const STALE_HOURS = 12;
+export const isStale = (iso, now = Date.now()) =>
+    Boolean(iso) && now - new Date(iso).getTime() > STALE_HOURS * 3600000;
 
 // Оформление объектов зала — общее для «Работы» и «Редактора».
 export const ELEMENT_CLASS = {

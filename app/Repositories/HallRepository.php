@@ -108,6 +108,16 @@ class HallRepository
             ->pluck('dining_tables.id')->map(fn ($id) => (int) $id)->unique()->values()->all());
     }
 
+    /**
+     * Номера столов вне этого зала, включая выключенные: номер уникален во всём ресторане.
+     *
+     * @return list<string>
+     */
+    public function numbersOutside(Hall $hall): array
+    {
+        return array_values(DiningTable::query()->where('hall_id', '!=', $hall->id)->pluck('number')->map(fn ($n) => (string) $n)->all());
+    }
+
     public function nextSort(): int
     {
         return (int) Hall::max('sort') + 1;

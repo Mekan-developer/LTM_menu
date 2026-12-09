@@ -357,3 +357,19 @@ it('новый стол из списка не встаёт на объект с
     expect(HallService::overlaps($box, [0, 0, 400, 140]))->toBeFalse()
         ->and(HallService::overlaps($box, HallService::box($off->toArray())))->toBeFalse();
 });
+
+it('редактор знает номера столов других залов, включая выключенные', function () {
+    $main = Hall::factory()->create();
+    $terrace = Hall::factory()->create();
+    DiningTable::factory()->create(['hall_id' => $main->id, 'number' => '9']);
+    DiningTable::factory()->create(['hall_id' => $terrace->id, 'number' => '10']);
+    DiningTable::factory()->create(['hall_id' => $terrace->id, 'number' => '11', 'is_active' => false]);
+
+    $this->actingAs(staff(SystemRole::Owner))
+        ->get(route('hall.index', ['hall' => $main->id]))
+        ->assertInertia(fn ($p) => $p->where('otherNumbers', ['10', '11']));
+    // Официанту схема без редактора — номера ему не нужны.
+    $this->actingAs(staff(SystemRole::Waiter))
+        ->get(route('hall.index', ['hall' => $main->id]))
+        ->assertInertia(fn ($p) => $p->where('otherNumbers', []));
+});
