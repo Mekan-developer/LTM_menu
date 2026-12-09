@@ -130,6 +130,11 @@ curl -H "Accept: application/json" -H "Content-Type: application/json" \
                         "http://192.168.51.70:8000/storage/dishes/5-1-1764590000.webp",
                         "http://192.168.51.70:8000/storage/dishes/5-2-1764590005.webp"
                     ],
+                    "photo_thumb_url": "http://192.168.51.70:8000/storage/dishes/5-1-1764590000-thumb.webp",
+                    "photo_thumbs": [
+                        "http://192.168.51.70:8000/storage/dishes/5-1-1764590000-thumb.webp",
+                        "http://192.168.51.70:8000/storage/dishes/5-2-1764590005-thumb.webp"
+                    ],
                     "stopped": false
                 }
             ]
@@ -142,6 +147,7 @@ curl -H "Accept: application/json" -H "Content-Type: application/json" \
 - `price` — цена сейчас. Если идёт акция, `old_price` — обычная цена (показывайте зачёркнутой), иначе `null`.
 - `weight` и описания могут быть `null`. `weight` — готовая строка, показывайте как есть.
 - `photos` — от 0 до 10 фото по порядку, `photo_url` — главное (первое). Без фото: `photos` пуст, `photo_url` равен `null` — покажите картинку `logo`.
+- `photo_thumbs` — те же фото в том же порядке, но квадратные превью 400×400 (обрезаны по центру); `photo_thumb_url` — превью главного. Берите их для списков и корзины, а `photos` (длинная сторона до 1200 px) — для карточки блюда и галереи. Без фото: `photo_thumbs` пуст, `photo_thumb_url` равен `null`.
 - Поля `station` и `stopped` приложению не нужны.
 
 ## 6. Вход по SMS

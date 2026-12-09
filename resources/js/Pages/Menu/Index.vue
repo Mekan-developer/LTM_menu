@@ -73,7 +73,14 @@ function saveCategory() {
 function removeCategory(category) {
     if (
         confirm(
-            t('menu.confirm_delete_category', { name: loc(category, 'name') }),
+            category.dishes.length
+                ? t('menu.confirm_delete_category', {
+                      name: loc(category, 'name'),
+                      count: category.dishes.length,
+                  })
+                : t('menu.confirm_delete_empty_category', {
+                      name: loc(category, 'name'),
+                  }),
         )
     ) {
         router.delete(route('menu.categories.destroy', category.id), {
@@ -129,7 +136,7 @@ function removeDish(dish) {
                         />
                     </div>
                     <div
-                        class="flex overflow-hidden rounded-md border border-line bg-surface"
+                        class="flex max-w-full overflow-x-auto rounded-md border border-line bg-surface"
                         role="group"
                         :aria-label="t('menu.kind')"
                     >
@@ -137,7 +144,7 @@ function removeDish(dish) {
                             v-for="k in [null, 'made', 'resale']"
                             :key="k ?? 'all'"
                             type="button"
-                            class="h-9 border-l border-line px-3 text-sm first:border-l-0"
+                            class="h-9 shrink-0 border-l border-line px-3 text-sm whitespace-nowrap first:border-l-0"
                             :class="
                                 activeKind === k
                                     ? 'bg-ink text-paper'
@@ -217,6 +224,18 @@ function removeDish(dish) {
                         <Btn
                             variant="ghost"
                             size="sm"
+                            :href="
+                                route('menu.dishes.create', {
+                                    category: category.id,
+                                })
+                            "
+                            ><Icon name="plus" :size="16" />{{
+                                t('menu.add_dish')
+                            }}</Btn
+                        >
+                        <Btn
+                            variant="ghost"
+                            size="sm"
                             @click="openCategory(category)"
                             ><Icon name="edit" :size="16" />{{
                                 t('common.edit')
@@ -225,59 +244,106 @@ function removeDish(dish) {
                         <Btn
                             variant="ghost"
                             size="sm"
+                            :aria-label="t('menu.delete_category')"
+                            :title="t('menu.delete_category')"
                             @click="removeCategory(category)"
                             ><Icon name="trash" :size="16"
                         /></Btn>
                     </div>
                 </div>
-                <div class="overflow-x-auto">
-                    <table class="w-full min-w-[640px] text-sm">
+                <!-- relative: иначе sr-only заголовок вылезает за прокрутку и сдвигает страницу. -->
+                <div class="relative overflow-x-auto">
+                    <!-- Фиксированные колонки: в каждой категории «Цех» и «Цена» стоят на одном месте.
+                         На телефоне цех переезжает под название, чтобы цена помещалась без прокрутки. -->
+                    <table class="w-full table-fixed text-sm">
                         <thead
                             class="bg-surface-2 text-left text-xs font-medium text-ink-2"
                         >
                             <tr>
-                                <th class="w-16 px-4 py-2">
+                                <th class="w-16 py-2 pr-2 pl-4 sm:w-20 sm:px-4">
                                     {{ t('menu.photo') }}
                                 </th>
-                                <th class="px-4 py-2">{{ t('menu.name') }}</th>
-                                <th class="px-4 py-2">
+                                <th class="px-2 py-2 sm:px-4">
+                                    {{ t('menu.name') }}
+                                </th>
+                                <th class="w-32 px-4 py-2 max-md:hidden">
                                     {{ t('menu.station') }}
                                 </th>
-                                <th class="px-4 py-2 text-right">
-                                    {{ t('menu.price') }}
+                                <th
+                                    class="w-24 px-2 py-2 text-right sm:w-36 sm:px-4"
+                                >
+                                    {{ t('menu.price_tmt') }}
                                 </th>
-                                <th class="w-28 px-4 py-2" />
+                                <th class="w-14 py-2 pr-4 lg:w-28">
+                                    <span class="sr-only">{{
+                                        t('common.actions')
+                                    }}</span>
+                                </th>
                             </tr>
                         </thead>
                         <tbody>
                             <tr
                                 v-for="dish in category.dishes"
                                 :key="dish.id"
-                                class="group h-14 border-t border-line hover:bg-surface-2"
-                                :class="!dish.is_active ? 'opacity-60' : ''"
+                                class="group border-t border-line hover:bg-surface-2"
                             >
-                                <td class="px-4 py-2">
-                                    <img
-                                        v-if="dish.photo_url"
-                                        :src="dish.photo_url"
-                                        alt=""
-                                        class="h-9 w-12 rounded-xs object-cover"
-                                        loading="lazy"
-                                    />
-                                    <span
-                                        v-else
-                                        class="block h-9 w-12 rounded-xs bg-surface-2"
-                                    />
+                                <td
+                                    class="py-2 pr-2 pl-4 sm:px-4"
+                                    :class="!dish.is_active ? 'opacity-60' : ''"
+                                >
+                                    <Link
+                                        :href="
+                                            route('menu.dishes.edit', dish.id)
+                                        "
+                                        tabindex="-1"
+                                        aria-hidden="true"
+                                        class="block size-12"
+                                    >
+                                        <img
+                                            v-if="dish.photo_thumb_url"
+                                            :src="dish.photo_thumb_url"
+                                            alt=""
+                                            width="48"
+                                            height="48"
+                                            class="size-12 rounded-sm bg-surface-2 object-cover"
+                                            loading="lazy"
+                                            decoding="async"
+                                        />
+                                        <span
+                                            v-else
+                                            class="flex size-12 items-center justify-center rounded-sm bg-surface-2 text-ink-3"
+                                            ><Icon name="image" :size="20"
+                                        /></span>
+                                    </Link>
                                 </td>
-                                <td class="px-4 py-2">
-                                    <div class="flex items-center gap-2">
-                                        <span class="font-medium">{{
-                                            loc(dish, 'name')
-                                        }}</span>
+                                <td class="px-2 py-2 sm:px-4">
+                                    <div
+                                        class="flex flex-wrap items-center gap-x-2 gap-y-1"
+                                    >
+                                        <Link
+                                            :href="
+                                                route(
+                                                    'menu.dishes.edit',
+                                                    dish.id,
+                                                )
+                                            "
+                                            class="truncate font-medium hover:underline"
+                                            :class="
+                                                !dish.is_active
+                                                    ? 'text-ink-3'
+                                                    : ''
+                                            "
+                                            >{{ loc(dish, 'name') }}</Link
+                                        >
                                         <Badge
                                             v-if="dish.stopped"
                                             tone="ochre"
                                             >{{ t('stop.in_stop') }}</Badge
+                                        >
+                                        <Badge
+                                            v-if="dish.on_sale"
+                                            tone="danger"
+                                            >{{ t('menu.sale') }}</Badge
                                         >
                                         <Badge
                                             v-if="dish.kind === 'resale'"
@@ -295,11 +361,20 @@ function removeDish(dish) {
                                         class="text-xs text-ink-3"
                                         >{{ dish.weight }}</span
                                     >
+                                    <span class="text-xs text-ink-3 md:hidden"
+                                        ><template v-if="dish.weight">
+                                            · </template
+                                        >{{
+                                            t(`station.${dish.station}`)
+                                        }}</span
+                                    >
                                 </td>
-                                <td class="px-4 py-2 text-ink-2">
+                                <td class="px-4 py-2 text-ink-2 max-md:hidden">
                                     {{ t(`station.${dish.station}`) }}
                                 </td>
-                                <td class="px-4 py-2 text-right font-mono num">
+                                <td
+                                    class="px-2 py-2 text-right font-mono num sm:px-4"
+                                >
                                     <span
                                         v-if="dish.on_sale"
                                         class="flex flex-col items-end leading-tight"
@@ -332,9 +407,9 @@ function removeDish(dish) {
                                         ></span
                                     >
                                 </td>
-                                <td class="px-4 py-2">
+                                <td class="py-2 pr-4">
                                     <div
-                                        class="flex justify-end gap-1 opacity-100 lg:opacity-0 lg:group-hover:opacity-100"
+                                        class="flex justify-end gap-1 opacity-100 lg:opacity-0 lg:group-focus-within:opacity-100 lg:group-hover:opacity-100"
                                     >
                                         <Link
                                             :href="
@@ -343,14 +418,16 @@ function removeDish(dish) {
                                                     dish.id,
                                                 )
                                             "
-                                            class="flex size-8 items-center justify-center rounded-md border border-line bg-surface hover:bg-paper"
-                                            :aria-label="t('common.edit')"
+                                            class="hidden size-8 items-center justify-center rounded-md border border-line bg-surface hover:bg-paper lg:flex"
+                                            :aria-label="`${t('common.edit')}: ${loc(dish, 'name')}`"
+                                            :title="t('common.edit')"
                                             ><Icon name="edit" :size="15"
                                         /></Link>
                                         <button
                                             type="button"
-                                            class="flex size-8 items-center justify-center rounded-md border border-line bg-surface hover:bg-paper"
-                                            :aria-label="t('common.delete')"
+                                            class="flex size-8 items-center justify-center rounded-md border border-line bg-surface text-danger hover:bg-danger-soft"
+                                            :aria-label="`${t('common.delete')}: ${loc(dish, 'name')}`"
+                                            :title="t('common.delete')"
                                             @click="removeDish(dish)"
                                         >
                                             <Icon name="trash" :size="15" />

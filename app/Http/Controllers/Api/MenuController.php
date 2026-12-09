@@ -39,6 +39,8 @@ class MenuController extends Controller
             ...$dish,
             'photo_url' => $dish['photo_url'] === null ? null : asset($dish['photo_url']),
             'photos' => array_map(fn (string $url) => asset($url), $dish['photos']),
+            'photo_thumb_url' => $dish['photo_thumb_url'] === null ? null : asset($dish['photo_thumb_url']),
+            'photo_thumbs' => array_map(fn (string $url) => asset($url), $dish['photo_thumbs']),
         ];
     }
 }

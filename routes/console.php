@@ -1,14 +1,17 @@
 <?php
 
 use App\Enums\SystemRole;
+use App\Models\DishPhoto;
 use App\Models\PhoneVerificationCode;
 use App\Models\User;
 use App\Services\BackupService;
 use App\Services\OrderLifecycleService;
 use App\Services\StaffNotificationService;
+use App\Support\DishPhotoImage;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schedule;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /*
@@ -81,6 +84,37 @@ Artisan::command('crm:orders-purge', function (OrderLifecycleService $orders) {
 
     return 0;
 })->purpose('Окончательно удалить старые заказы из корзины');
+
+/*
+| Превью 400×400 для фото блюд, загруженных до появления превью: php artisan crm:dish-thumbs
+| Делается один раз после обновления; повторный запуск пропускает фото, у которых превью уже есть.
+*/
+Artisan::command('crm:dish-thumbs', function () {
+    $made = 0;
+    $failed = 0;
+
+    DishPhoto::query()->whereNotNull('path')->whereNull('thumb_path')->lazyById()
+        ->each(function (DishPhoto $photo) use (&$made, &$failed) {
+            $disk = Storage::disk('public');
+            $image = $disk->exists((string) $photo->path) ? DishPhotoImage::fromString((string) $disk->get((string) $photo->path)) : null;
+
+            if ($image === null) {
+                $this->warn("Фото #{$photo->id} ({$photo->path}) не прочитано — пропущено.");
+                $failed++;
+
+                return;
+            }
+
+            $thumb = preg_replace('/\.webp$/', '', (string) $photo->path).'-thumb.webp';
+            $disk->put($thumb, $image->thumbnail());
+            $photo->update(['thumb_path' => $thumb]);
+            $made++;
+        });
+
+    $this->info("Превью сделано: {$made}, пропущено: {$failed}.");
+
+    return 0;
+})->purpose('Сделать превью 400×400 для старых фото блюд');
 
 // Старые SMS-коды входа в приложение (лимиты отправки считаются не дольше суток).
 Schedule::command('model:prune', ['--model' => [PhoneVerificationCode::class]])->daily();

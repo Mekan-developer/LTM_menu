@@ -11,10 +11,19 @@ class DishPhotoFactory extends Factory
 {
     public function definition(): array
     {
+        $base = 'dishes/'.fake()->unique()->uuid();
+
         return [
             'dish_id' => Dish::factory(),
-            'path' => 'dishes/'.fake()->unique()->uuid().'.webp',
+            'path' => "{$base}.webp",
+            'thumb_path' => "{$base}-thumb.webp",
             'sort' => 0,
         ];
+    }
+
+    /** Фото, загруженное до появления превью 400×400. */
+    public function withoutThumb(): static
+    {
+        return $this->state(['thumb_path' => null]);
     }
 }

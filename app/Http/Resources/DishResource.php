@@ -30,8 +30,11 @@ class DishResource extends JsonResource
             'current_price' => $this->currentPrice(),
             'station' => $this->station->value,
             'photo_url' => $this->photoUrl(),
+            'photo_thumb_url' => $this->photoThumbUrl(),
             // url = null — снимок ещё конвертируется.
-            'photos' => $this->photos->map(fn (DishPhoto $p) => ['id' => $p->id, 'url' => $p->url()])->values()->all(),
+            'photos' => $this->photos->map(fn (DishPhoto $p) => [
+                'id' => $p->id, 'url' => $p->url(), 'thumb_url' => $p->url() === null ? null : $p->thumbUrl(),
+            ])->values()->all(),
             'is_active' => $this->is_active,
             'stopped' => $this->relationLoaded('stopEntry') && $this->stopEntry !== null
                 && ($this->stopEntry->mode->value === 'manual' || $this->stopEntry->until?->isFuture()),

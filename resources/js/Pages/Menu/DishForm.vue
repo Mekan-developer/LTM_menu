@@ -26,11 +26,19 @@ const editing = computed(() => props.dish !== null);
 
 const plainPrice = (minor) => money(minor).replace(/\s/g, '');
 
+// Кнопка «+ Блюдо» в категории передаёт её в ссылке: ?category=3.
+function initialCategory() {
+    if (props.dish) return props.dish.category_id;
+    const fromLink = Number(
+        new URLSearchParams(window.location.search).get('category'),
+    );
+    if (props.categories.some((c) => c.id === fromLink)) return fromLink;
+    // Иначе категорию выбирают явно, если вариантов больше одного.
+    return props.categories.length === 1 ? props.categories[0].id : null;
+}
+
 const form = useForm({
-    // Новое блюдо: категорию выбирают явно, если вариантов больше одного.
-    category_id:
-        props.dish?.category_id ??
-        (props.categories.length === 1 ? props.categories[0].id : null),
+    category_id: initialCategory(),
     name_tm: props.dish?.name_tm ?? '',
     name_ru: props.dish?.name_ru ?? '',
     description_tm: props.dish?.description_tm ?? '',
@@ -67,7 +75,8 @@ const photoItems = ref(
     (props.dish?.photos ?? []).map((p) => ({
         key: `saved-${p.id}`,
         id: p.id,
-        url: p.url,
+        // В сетке хватает превью 400×400; пока фото обрабатывается, url пуст.
+        url: p.thumb_url ?? p.url,
     })),
 );
 const removedPhotos = ref([]);

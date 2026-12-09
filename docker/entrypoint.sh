@@ -16,6 +16,8 @@ fi
 # Миграции — только если этот контейнер единственный (не queue/reverb)
 if [ "$RUN_MIGRATIONS" = "true" ]; then
     php artisan migrate --force
+    # Превью для фото блюд, загруженных до их появления; уже сделанные пропускаются
+    php artisan crm:dish-thumbs
 fi
 
 chown -R www-data:www-data storage bootstrap/cache
