@@ -4,11 +4,14 @@ use App\Enums\OrderItemStatus;
 use App\Enums\OrderSource;
 use App\Enums\OrderStatus;
 use App\Enums\SystemRole;
+use App\Events\CashierQueueChanged;
 use App\Models\DiningTable;
+use App\Models\Dish;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\Tip;
 use App\Services\CashierService;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
 
 function billableOrder(int $total = 27500): Order
@@ -110,4 +113,57 @@ it('чаевые отменённой оплаты не попадают в ит
     $this->post(route('cashier.cancel', Payment::sole()), ['reason' => 'ошибка кассира']);
 
     expect(app(CashierService::class)->daySummary()['tips_card'])->toBe(0);
+});
+
+it('счёт изменился, пока кассир его смотрел, — оплата не проходит, пока кассир не увидит новую сумму', function () {
+    $order = billableOrder(20000);
+    // Официант дозаказал: в счёте уже 300 TMT, а у кассира на экране ещё 200.
+    $order->items()->create([
+        'name_tm' => 'Çaý', 'name_ru' => 'Чай', 'price' => 10000, 'quantity' => 1,
+        'station' => 'bar', 'status' => OrderItemStatus::Sent->value, 'batch' => 2,
+    ]);
+    $this->actingAs(staff(SystemRole::Cashier));
+
+    $this->post(route('cashier.pay', $order), ['method' => 'card', 'expected_total' => 20000])
+        ->assertSessionHasErrors('order');
+    expect(Payment::count())->toBe(0)
+        ->and($order->fresh()->status)->toBe(OrderStatus::BillRequested);
+
+    $this->post(route('cashier.pay', $order), ['method' => 'card', 'expected_total' => 30000])
+        ->assertSessionHasNoErrors();
+    expect(Payment::sole()->total)->toBe(30000);
+});
+
+it('касса открывает только счёт из очереди: оплаченный на другой кассе не подменяется другим столом', function () {
+    $paid = billableOrder();
+    $paid->forceFill(['status' => OrderStatus::Paid->value])->save();
+    $waiting = billableOrder();
+    $this->actingAs(staff(SystemRole::Cashier));
+
+    $this->get(route('cashier.index', ['order' => $paid->id]))
+        ->assertInertia(fn ($p) => $p->where('selected', null)->where('selectedGone', true));
+
+    $this->get(route('cashier.index'))
+        ->assertInertia(fn ($p) => $p->where('selected.id', $waiting->id)->where('selectedGone', false));
+});
+
+it('дозаказ официанта сразу обновляет счёт на кассе', function () {
+    $dish = Dish::factory()->create();
+    $this->actingAs(staff(SystemRole::Waiter))->post(route('waiter.open', DiningTable::factory()->create()));
+    $order = Order::sole();
+    $this->post(route('waiter.items.store', $order), ['items' => [['dish_id' => $dish->id, 'quantity' => 1]]]);
+    Event::fake([CashierQueueChanged::class]);
+
+    $this->post(route('waiter.send', $order))->assertSessionHasNoErrors();
+
+    Event::assertDispatched(CashierQueueChanged::class, fn (CashierQueueChanged $e) => $e->orderId === $order->id);
+});
+
+it('«Принял» у курьера, который уже всё сдал, сообщает об этом, а не «принято 0»', function () {
+    $courier = staff(SystemRole::Courier);
+
+    $this->actingAs(staff(SystemRole::Cashier))
+        ->post(route('cashier.courier-cash', $courier))
+        ->assertSessionHas('error', __('crm.cashier.nothing_to_receive'))
+        ->assertSessionMissing('success');
 });

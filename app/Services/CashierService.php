@@ -45,7 +45,7 @@ class CashierService
      * Оплата на кассе. Доставку оплачивает курьер при вручении (DeliveryService::complete),
      * самовывоз — здесь же, когда заказ готов: после оплаты он сразу «выдан» (ТЗ 2.6).
      *
-     * @param  array{method:string, discount_percent?:int|null, cash_amount?:string|null, bonus_amount?:string|null, tip_amount?:string|null, tip_method?:string|null, guest_phone?:string|null, guest_name?:string|null}  $data
+     * @param  array{method:string, discount_percent?:int|null, cash_amount?:string|null, bonus_amount?:string|null, tip_amount?:string|null, tip_method?:string|null, guest_phone?:string|null, guest_name?:string|null, expected_total?:int|null}  $data
      */
     public function pay(Order $order, array $data, User $cashier): Payment
     {
@@ -84,7 +84,7 @@ class CashierService
      * Провести оплату заказа: скидка, способ оплаты, чаевые, гость, ссылка на отзыв.
      * Общая для кассы и курьера. Чаевые — официанту счёта или курьеру ($tipUserId).
      *
-     * @param  array{method:string, discount_percent?:int|null, cash_amount?:string|null, bonus_amount?:string|null, tip_amount?:string|null, tip_method?:string|null, guest_phone?:string|null, guest_name?:string|null}  $data
+     * @param  array{method:string, discount_percent?:int|null, cash_amount?:string|null, bonus_amount?:string|null, tip_amount?:string|null, tip_method?:string|null, guest_phone?:string|null, guest_name?:string|null, expected_total?:int|null}  $data
      */
     public function settle(Order $order, array $data, User $cashier, ?int $tipUserId = null): Payment
     {
@@ -118,6 +118,13 @@ class CashierService
 
             if ($total <= 0) {
                 throw ValidationException::withMessages(['order' => __('crm.cashier.empty')]);
+            }
+
+            // Пока кассир смотрел счёт, официант мог дозаказать или убрать блюдо:
+            // берём ровно ту сумму, которую видел кассир, иначе просим проверить.
+            $expected = $data['expected_total'] ?? null;
+            if ($expected !== null && $expected !== $total) {
+                throw ValidationException::withMessages(['order' => __('crm.cashier.total_changed', ['sum' => Money::format($total)])]);
             }
 
             // Гость назвал телефон — счёт попадает в его историю (ТЗ 2.1). Иначе — гость из доставки или брони.
