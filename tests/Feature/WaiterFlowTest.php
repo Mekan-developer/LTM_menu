@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\OrderItemStatus;
+use App\Enums\OrderStatus;
 use App\Enums\SystemRole;
 use App\Models\ActionLog;
 use App\Models\DiningTable;
@@ -107,4 +108,47 @@ it('официант печатает счёт своего стола, чужо
     $this->actingAs(staff(SystemRole::Waiter))
         ->get(route('waiter.print', $item->order_id))
         ->assertForbidden();
+});
+
+it('счёт не запрашивается, пока есть неотправленные позиции или счёт пуст', function () {
+    $waiter = staff(SystemRole::Waiter);
+    $this->actingAs($waiter)->post(route('waiter.open', DiningTable::factory()->create()));
+    $order = Order::sole();
+
+    $this->post(route('waiter.bill', $order))->assertSessionHasErrors('order');
+
+    $this->post(route('waiter.items.store', $order), ['items' => [['dish_id' => Dish::factory()->create()->id, 'quantity' => 1]]]);
+    $this->post(route('waiter.bill', $order))->assertSessionHasErrors('order');
+    expect($order->fresh()->status)->toBe(OrderStatus::Open);
+
+    $this->post(route('waiter.send', $order));
+    $this->post(route('waiter.bill', $order))->assertSessionHasNoErrors();
+    expect($order->fresh()->status)->toBe(OrderStatus::BillRequested);
+});
+
+it('в оплаченном счёте нельзя убрать блюдо или передать стол', function () {
+    $waiter = staff(SystemRole::Waiter);
+    $item = openOrderWithSentItem($waiter);
+    $item->order->forceFill(['status' => OrderStatus::Paid->value])->save();
+    $admin = staff(SystemRole::HallAdmin);
+
+    $this->actingAs($admin)
+        ->delete(route('waiter.items.destroy', $item), ['reason' => 'гость передумал'])
+        ->assertSessionHasErrors('order');
+    $this->post(route('waiter.transfer', $item->order), ['waiter_id' => staff(SystemRole::Waiter)->id])
+        ->assertSessionHasErrors('order');
+
+    expect($item->fresh()->status)->toBe(OrderItemStatus::Sent)
+        ->and($item->order->fresh())->total->toBe(19000)->waiter_id->toBe($waiter->id);
+});
+
+it('стол нельзя передать официанту, у которого он уже есть', function () {
+    $waiter = staff(SystemRole::Waiter);
+    $item = openOrderWithSentItem($waiter);
+
+    $this->actingAs(staff(SystemRole::HallAdmin))
+        ->post(route('waiter.transfer', $item->order), ['waiter_id' => $waiter->id])
+        ->assertSessionHasErrors(['waiter_id' => __('crm.order.same_waiter')]);
+
+    expect(ActionLog::where('action', 'table_transferred')->exists())->toBeFalse();
 });
