@@ -7,6 +7,7 @@ export default {
         delete: 'Poz',
         back: 'Yza',
         hidden: 'gizlin',
+        actions: 'Hereketler',
         all: 'Hemmesi',
         close: 'Ýap',
     },
@@ -44,6 +45,28 @@ export default {
         deliveries: 'Eltip bermek',
         courier: 'Meniň eltip bermelerim',
     },
+    errors: {
+        s403: { title: 'Giriş ýok', text: 'Bu sahypa üçin hukugyňyz ýok.' },
+        s404: {
+            title: 'Sahypa tapylmady',
+            text: 'Beýle sahypa ýok ýa-da salgy üýtgedi.',
+        },
+        s500: {
+            title: 'Bir zat nädogry boldy',
+            text: 'Serwer haýyşy ýerine ýetirip bilmedi. Gaýtadan synanyşyň.',
+        },
+        s503: {
+            title: 'Tehniki işler alnyp barylýar',
+            text: 'Hyzmat wagtlaýyn elýeterli däl. Birazdan gaýtadan giriň.',
+        },
+        guest_404: {
+            title: 'Salgy indi işlemeýär',
+            text: 'Stoldaky QR-kod çalşylan bolmagy mümkin. Ony ýene bir gezek skanerläň ýa-da ofisiantdan soraň.',
+        },
+        home: 'Baş sahypa',
+        retry: 'Sahypany täzelemek',
+        back: 'Yza',
+    },
     theme: {
         dark: 'Garaňky tema',
         to_dark: 'Garaňky temany açmak',
@@ -74,12 +97,18 @@ export default {
             'Işgärleriň hiç birinde PIN ýok. Ony «Işgärler» bölüminde belläň.',
         idle_warning:
             'Hereket ýok — {s} sekuntdan çykyş. Galmak üçin ekrana basyň.',
+        pin_erase: 'Pozmak',
+        pin_enter: 'Girmek',
     },
     no_access: {
         title: 'Elýeterlilik ýok',
         text: 'Siziň rolyňyzda iş ekrany ýok. Eýesine ýüz tutuň.',
     },
     dash: {
+        cash_today: 'Şu gün nagt',
+        card_today: 'Şu gün kart',
+        stale_tables:
+            'Eýelenen stollaryň {n}-sy {h} sagatdan köp açyk duran sargytly (iň köne — {date}). Belki, olary ýapmagy ýatdan çykarandyrlar.',
         today: 'Şu gün',
         revenue: 'Girdeji',
         bills: 'Hasaplar',
@@ -159,7 +188,9 @@ export default {
         photos_total_error:
             'Bir gezekde göwrümi gaty uly. Nahary ýatda saklaň we galan suratlary soň goşuň.',
         confirm_delete_category:
-            '«{name}» kategoriýasyny naharlary bilen pozmalymy?',
+            '«{name}» kategoriýasyny we ähli naharlaryny ({count}) pozmalymy? Naharlaryň suratlary hem pozular.',
+        confirm_delete_empty_category: '«{name}» boş kategoriýasyny pozmalymy?',
+        delete_category: 'Kategoriýany poz',
         confirm_delete_dish: '«{name}» naharyny pozmalymy?',
         search_dish: 'Nahar gözle',
         categories: 'Kategoriýalar',
@@ -174,13 +205,19 @@ export default {
         mode_end_of_day: 'Günüň ahyryna çenli',
         mode_until_time: 'Wagta çenli',
         mode_manual: 'Aýrylýança',
-        until: 'çenli',
-        end_of_day_short: 'günüň ahyry',
         put: 'Stop-sanawa goş',
         remove: 'Aýyr',
         in_stop: 'stopda',
         whole_category: 'tutuş kategoriýa',
         empty: 'Hemme zat bar',
+        until_at: '{time} çenli',
+        until_time: 'Haýsy wagta çenli',
+        until_today: 'Şu gün {time} çenli',
+        until_tomorrow: 'Ertir {time} çenli — şu gün bu wagt eýýäm geçdi',
+        plus_hours: '+{n} sag',
+        change_term: 'Möhletini üýtget',
+        category_stopped: 'tutuş kategoriýa stopda',
+        more_found: 'Ýene {n} — gözlegi takyklaň',
     },
     tables: {
         number_ph: 'Mysal: 12',
@@ -198,7 +235,18 @@ export default {
         print: 'Çap et',
         regenerate: 'Täze QR',
         hint: 'QR-kod myhmany göni öz stolunyň menýusyna äkidýär. «Täze QR»-dan soň köne kod işlemeýär.',
-        print_hint: 'Her QR — aýratyn kartoçka, A4-de çap etmek üçin amatly.',
+        print_hint:
+            'Her QR — A4-de çap etmek üçin aýratyn kartoçka. PDF almak üçin çap penjiresinde «PDF hökmünde ýatda sakla» saýlaň.',
+        png_hint: 'Stoluň kartoçkasyny çap etmek üçin surat edip ýükle',
+        pdf_hint: 'Stoluň çapyny aç — şol ýerde «PDF hökmünde ýatda sakla»',
+        off: 'öçürilen',
+        off_hint:
+            'Stol öçürilen wagty QR işlemeýär. Myhmanlar sargyt edip biler ýaly, stoly açyň.',
+        busy_delete_hint: 'Ilki sargydy ýapyň',
+        local_host_title:
+            'QR-kodlar {host} salgysyna alyp barýar — myhmanyň telefonyndan bu salgy açylmaz',
+        local_host_hint:
+            '.env faýlynda APP_URL-a restoranyň ulgamyndaky serweriň salgysyny (meselem, http://192.168.1.10) ýa-da domeni ýazyň, soňra QR-lary täzeden çap ediň.',
         scan_hint: 'Kamerany tutuň — menýu we sargyt hasaba durmazdan',
         empty: 'Entek stol ýok',
         confirm_regenerate:
@@ -232,6 +280,14 @@ export default {
         unblock: 'Aç',
         one_role:
             'Bir işgär = bir rol. Roluň hukuklary «Rollar we hukuklar» bölüminde.',
+        new: 'Täze işgär',
+        block_title: 'Işgäri petiklemelimi?',
+        block_confirm:
+            '{name} ähli enjamlarda ulgamdan derrew çykar we ne parol, ne PIN bilen girip bilmez. Şu ýerde açyp bolýar.',
+        own_role:
+            'Öz roluňyzy üýtgedip bilmeýärsiňiz — muny «Işgärler we hukuklar» hukugy bolan başga işgär edýär.',
+        pin_locked_hint:
+            'PIN 5 nädogry synanyşykdan soň petiklendi. Täze PIN belläň — petik derrew aýrylar.',
     },
     roles: {
         name_ph: 'Mysal: Uly ofisiant',
@@ -243,6 +299,10 @@ export default {
         owner_note:
             'Eýesiniň ähli hukuklary hemişe bar we aýrylmaýar. TZ-daky rollary pozup bolmaýar.',
         confirm_delete: '«{name}» roluny pozmalymy?',
+        rename: 'Roluň ady',
+        requires: 'diňe «{name}» bilen bilelikde',
+        discount_up_to: '{k} %-e çenli arzanladyş',
+        unsaved: 'Ýatda saklanmadyk belgiler bar. Ýatda saklamazdan çykmalymy?',
     },
     perm_group: {
         areas: 'Iş ekranlary',
@@ -286,7 +346,7 @@ export default {
             'Planşetde bellenmeýänçä ofisiant täze stol açyp bilmez, kurýere sargyt berilmez.',
         shift_grace: 'Rugsat, minut',
         shift_grace_hint:
-            'Mundan köp bolsa, gijä galmak we öň gitmek hasaplanýar.',
+            'Mundan köp bolsa, gijä galmak we öň gitmek hasaplanýar. 0-dan 120-ä çenli.',
         bonuses: 'Bonuslar',
         bonus_enabled: 'Bonus programmasy',
         bonus_enabled_hint:
@@ -312,7 +372,12 @@ export default {
         kitchen_late: 'Aşhana: gyzyl, minut',
         security: 'Howpsuzlyk',
         idle: 'Umumy planşetden çykyş, sekunt',
-        idle_hint: 'TZ boýunça — 60 sekunt hereketsizlik',
+        idle_hint: 'TZ boýunça — 60 sekunt hereketsizlik. 15-den 3600-e çenli.',
+        dirty: 'Ýatda saklanmadyk üýtgeşmeler bar',
+        unsaved:
+            'Sazlamalar ýatda saklanmady. Ýatda saklamazdan sahypadan çykmalymy?',
+        on: 'açyk',
+        off: 'ýapyk',
         reviews: 'Teswirler',
         reviews_enabled: 'Tölegden soň myhmandan baha soramak',
         reviews_hint:
@@ -356,6 +421,25 @@ export default {
         sms_valid_until: '{time} çenli güýjünde',
     },
     log: {
+        deleted_subject: 'menýudan pozuldy',
+        items_n: 'pozisiýa: {n}',
+        tables_n: 'stol: {n}',
+        elements_n: 'element: {n}',
+        guests_n: 'myhman: {n}',
+        orders_n: 'sargyt: {n}',
+        all_actions: 'Ähli hereketler',
+        all_users: 'Ähli işgärler',
+        reset: 'Süzgüçleri arassala',
+        system: 'Ulgam',
+        empty_filtered: 'Bu süzgüçler boýunça ýazgy ýok',
+        newer: 'Täzeleri',
+        older: 'Öňküleri',
+        group_orders: 'Sargytlar we stollar',
+        group_money: 'Kassa we eltip bermek',
+        group_menu: 'Menýu we stop-list',
+        group_stock: 'Kalkulýasiýa we ammar',
+        group_team: 'Topar we sazlamalar',
+        group_other: 'Zal, bronlar, myhmanlar',
         order_deleted: 'Sargyt pozuldy',
         order_restored: 'Sargyt dikeldildi',
         order_reopened: 'Sargyt işe gaýtaryldy',
@@ -384,6 +468,7 @@ export default {
         stop_added: 'Stopa',
         stop_removed: 'Stopdan',
         role_permissions_changed: 'Roluň hukuklary',
+        settings_changed: 'Sazlamalar',
         table_moved: 'Stol geçirildi',
         hall_layout_saved: 'Zalyň shemasy',
         guests_exported: 'Myhman bazasy eksport edildi',
@@ -441,6 +526,11 @@ export default {
         view_list: 'Sanaw',
         view_hall: 'Shema',
         hall_hint: 'Öz stoluňa bas — sargyt, boş stola — açmak.',
+        closed: 'Sargyt ýapyldy ({s}). Bu ýere hiç zat goşup bolmaýar.',
+        unsent_title: 'Iberilmedik pozisiýalar bar',
+        unsent_body:
+            'Iberilmedik pozisiýa: {n}. Olar aşhana iberilýänçä ýa-da pozulýança kassa hasaby kabul etmez.',
+        stopped_pick: 'stopda — aýyryň',
     },
     item_status: {
         draft: 'täze',
@@ -457,6 +547,8 @@ export default {
         ready: 'Taýýar',
         pickup: 'Bermäge garaşýar',
         empty: 'Sargyt ýok',
+        sound_on: 'Sesi aç',
+        not_saved: 'Aragatnaşyk ýok — «Taýýar» saklanmady. Ýene basyň.',
     },
     pay: {
         cash: 'Nagt',
@@ -525,6 +617,12 @@ export default {
         receive_cash: 'Kabul etdim',
         at_couriers: 'Kurýerlerde',
         pickup: 'Özüň alyp gitmek №{n}',
+        gone: 'Bu hasap eýýäm ýapyldy ýa-da başga kassada tölendi. Çepden hasap saýlaň.',
+        bill_empty: 'Entek pozisiýa ýok: ofisiant aşhana hiç zat ibermedi.',
+        receive_title: 'Kurýerden nagt pul',
+        receive_confirm:
+            '{name} {sum} tabşyrýar ({n} sargyt). Puly sanaň we tassyklaň.',
+        receive_do: 'Pul alyndy',
     },
     receipt: {
         bonus_accrued: 'Goşulan bonus',
@@ -588,6 +686,11 @@ export default {
         check_again: 'Jem täzeden hasaplandy. Barlap, ýene iberiň.',
         offline: 'Aragatnaşyk ýok. Internet peýda bolanda gaýtadan synanyşyň.',
         error: 'Sargydy iberip bolmady',
+        expired: 'Sahypa köne boldy. Täzeläp, gaýtadan synanyşyň.',
+        qr_expired:
+            'Stoluň QR-kody üýtgedi. Stoldaky kody ýene bir gezek skanerläň.',
+        delivery_off: 'Eltip bermek häzir elýeterli däl.',
+        too_many: 'Gaty köp synanyşyk. Bir minut garaşyp, gaýtadan synanyşyň.',
         menu_empty: 'Menýu ýakyn wagtda peýda bolar',
         stage_pending: 'Sargyt ofisiantda',
         stage_sent: 'Taýýarlaýarys',
@@ -655,10 +758,14 @@ export default {
         low: 'Pes bahalar (3 we az)',
         new: 'täze',
         no_comment: 'Teswirsiz',
+        page: 'Sahypa {n} / {m}',
+        newer: 'Täzeler',
+        older: 'Köneler',
         empty: 'Entek teswir ýok',
         unseen: 'Täze pes bahalar: {n}',
     },
     reports: {
+        show_empty_days: 'Satuwsyz günleri görkez ({n})',
         revenue: 'Girdeji',
         guests: 'Hemişelik myhmanlar',
         guests_total: 'Döwürdäki myhmanlar',
@@ -698,12 +805,24 @@ export default {
         avg_check_by_day: 'Günler boýunça ortaça hasap',
         by_method: 'Töleg usullary boýunça girdeji',
         load_title: 'Sagatlar we hepdäniň günleri boýunça eýelenen stollar',
-        load_hint: 'Ortaça eýelenen stol sany · jemi {n} stol',
+        load_hint:
+            'Ortaça eýelenen stol sany · jemi {n} stol. {h} sagatdan uzak sargyt {h} sagat hasaplanýar — açyk galdyrylan sargyt stoly günlerboýy «eýelemez» ýaly.',
         tables_short: 'stol',
         top_dishes: 'Iň köp satylan naharlar',
         rare_dishes: 'Iň seýrek naharlar',
         cost_note:
-            'Özüne düşýän baha we goşulan baha «Kalkulýasiýa» bölümi bilen peýda bolar.',
+            'Özüne düşýän baha — «Kalkulýasiýa» bölümindäki düzüm we önümleriň häzirki bahalary boýunça. Naharyň girdejisi — hasapdaky baha boýunça, tutuş hasaba arzanladyşsyz.',
+        profit_title: 'Naharlar boýunça girdeji',
+        dish: 'Nahar',
+        sold: 'Satyldy',
+        amount: 'Girdeji',
+        cost: 'Özüne düşýän bahasy',
+        profit: 'Peýda',
+        cost_share: 'Özüne düşýän paýy',
+        no_recipe: 'kalkulýasiýa ýok',
+        total: 'Jemi',
+        without_recipe: 'Kalkulýasiýasyz: {n} — olaryň peýdasy hasaplanmady.',
+        add_recipe: 'Kalkulýasiýa goş',
         revenue_by_waiter: 'Ofisiantlar boýunça girdeji',
         pcs: 'sany',
         no_data: 'Bu döwürde maglumat ýok',
@@ -713,6 +832,7 @@ export default {
         channel_pickup: 'Özüň alyp gitmek',
     },
     hall: {
+        stale_mark: '{h} sagatdan köp açyk',
         name_ph: 'Mysal: Terrasa',
         label_ph: 'Mysal: Giriş',
         mode_work: 'Iş',
@@ -770,6 +890,9 @@ export default {
         height: 'Beýikligi, px',
         bookings_today: 'Şu günki bronlar',
         stale: 'Shema başga ýerde üýtgedildi. Üýtgeşmeleri ýatyryp, gaýtadan düzediň.',
+        days_short: 'g',
+        stale_order:
+            'Sargyt {h} sagatdan köp açyk — ýapmagy ýatdan çykaran bolmagyňyz mümkin. Barlaň:',
     },
     guests: {
         bonus_balance: 'Bonuslar',
@@ -811,6 +934,9 @@ export default {
         source_order: 'sargyt arkaly',
         source_app: 'programma arkaly',
         no_bookings: 'Entek bron ýok',
+        has_bookings: 'Myhmanyň bronlary bar — kartoçkany pozup bolmaýar.',
+        confirm_delete_bonus:
+            '«{name}» myhmany pozmalymy? Bonuslar ({sum} TMT) ýiter, sargytlar hasabatlarda galar.',
     },
     bookings: {
         guests_count_ph: 'Mysal: 4',
@@ -846,6 +972,10 @@ export default {
         comment_ph: 'Doglan gün, penjiräniň ýanynda…',
         add_dish: 'Nahar goşmak',
         confirm_now: 'Şu wagt tassykla (telefon arkaly kabul edildi)',
+        late: 'gijä galýar',
+        over: 'wagty geçdi',
+        known_guest: 'Myhman bazada bar — ady onuň kartoçkasynda üýtgedilýär',
+        arrive_today_only: 'Gelendigi bron güni bellenilýär',
     },
     book: {
         name_ph: 'Mysal: Meret',
@@ -921,6 +1051,12 @@ export default {
         reason_qr_rejected: 'QR-sargyt ret edildi',
         reason_guest_removed: 'Myhman aýyrdy',
         live: 'özi täzelenýär',
+        older_active:
+            'Bu döwürden öň açylan we entek işdäki sargytlar: {n}. Iň könesi — {date}.',
+        older_active_show: 'Görkez',
+        stale: '{h} sagatdan köp açyk — ýapmagy ýatdan çykaran bolmagyňyz mümkin.',
+        stale_short: 'köpden bäri açyk',
+        on_hall: 'Zalyň shemasynda aç',
         preset_today: 'Şu gün',
         preset_yesterday: 'Düýn',
         preset_days7: '7 gün',
@@ -975,15 +1111,15 @@ export default {
         tips: 'çaý puly',
         payment_cancelled: 'Töleg ýatyryldy',
         timeline: 'Wakalar',
-        t_opened: 'sargyt açyldy',
-        t_accepted_at: 'tassyklandy',
-        t_cooking_at: 'aşhana iberildi',
-        t_ready_at: 'taýýar',
-        t_picked_at: 'kurýere berildi',
-        t_finished_at: 'gowşuryldy',
-        t_cancelled_at: 'ýatyryldy',
-        t_bill: 'hasap soraldy',
-        t_paid: 'tölendi',
+        t_opened: 'Sargyt açyldy',
+        t_accepted_at: 'Tassyklandy',
+        t_cooking_at: 'Aşhana iberildi',
+        t_ready_at: 'Taýýar',
+        t_picked_at: 'Kurýere berildi',
+        t_finished_at: 'Gowşuryldy',
+        t_cancelled_at: 'Ýatyryldy',
+        t_bill: 'Hasap soraldy',
+        t_paid: 'Tölendi',
     },
     costing: {
         hint: 'Porsiýanyň özüne düşýän bahasy önümleriň häzirki bahasy boýunça. Düzümini üýtgetmek üçin nahara basyň.',
@@ -1008,6 +1144,9 @@ export default {
         price_per: '1 {u} bahasy, TMT',
         price_affects:
             'Önüm naharlaryň düzüminde bar: {n}. Olaryň özüne düşýän bahasy täzeden hasaplanar.',
+        history_hint: 'Önüm boýunça ammarda hereket bar — pozup bolmaýar',
+        unit_locked_hint:
+            'Birligi üýtgedip bolmaýar: önüm reseptlerde ýa-da ammarda bar',
         in_dishes: 'Naharlarda',
         in_use_hint: 'Önüm naharlaryň düzüminde bar — ilki reseptlerden aýyryň',
         no_products:
@@ -1035,6 +1174,13 @@ export default {
         add_line: 'Önüm goş',
         no_product_link: 'Gerekli önüm ýokmy? Sanawa goş',
         empty_recipe: 'Düzüm boş — önüm goşuň.',
+        unsaved_leave: 'Düzüm ýatda saklanmady. Ýatda saklaman çykmalymy?',
+        catalog_empty: 'Önümler sanawy boş',
+        no_products_hint:
+            'Düzüm sanawdaky önümlerden düzülýär: un, et, ýag — taýýarlaýan zatlaryňyzyň hemmesi. Olary satyn alyş bahasy bilen goşuň.',
+        add_products: 'Önüm goş',
+        without_sale: 'aksiýasyz {v}',
+        sale_value: 'aksiýa boýunça: {v}',
         fill_lines: 'Her setirde önüm saýlaň we mukdaryny görkeziň.',
     },
     stock: {
@@ -1061,6 +1207,12 @@ export default {
         need: 'Satyn al',
         value: 'Bahasy',
         set_min: 'Iň az galyndy',
+        bad_qty: 'San giriziň, meselem 2,5',
+        unsaved_leave: 'Resminama geçirilmedi. Ýatda saklamazdan çykmalymy?',
+        inventory_unsaved:
+            'Sanalan galyndylar ýatda saklanmady. Ýatda saklamazdan çykmalymy?',
+        inventory_bad:
+            'Önümlerde nädogry mukdar: {n}. Düzediň ýa-da meýdany arassalaň.',
         min_hint:
             'Iň azdan aşak düşse, önüm «Satyn almaly» sanawyna girer. 0 — yzarlamaly däl.',
         no_products: 'Önüm ýok — «Önümler» bölümine goşuň.',
@@ -1105,6 +1257,8 @@ export default {
         balance_after: 'Soňky galyndy',
         was_became: '{a} bardy → {b} boldy',
         no_movements: 'Bu döwürde hereket ýok',
+        inventory_all_matched:
+            'Sanalanlaryň hemmesi hasaplanan bilen gabat geldi — galyndylar üýtgemedi.',
         all_history: 'Ammaryň ähli taryhy',
     },
     shifts: {
@@ -1174,8 +1328,21 @@ export default {
             'Bir aýlyk smenalaryňyz. Gelşiňizi we gidişiňizi umumy planşetde PIN bilen belläň.',
         this_month: 'Şu aýda',
         upcoming: 'Ýakyn smenalar',
+        today: 'Şu gün',
+        tomorrow: 'Ertir',
+        past_month: 'Şu aýyň smenalary',
+        no_past: 'Şu aýda entek smena bolmady.',
+        mine_missed:
+            'Sypdyrylan smena: {n}. Işe çyksaňyz, administratora aýdyň — ol düzeder.',
+        mine_forgotten:
+            'Gidişi bellenmedik: {n}. Administrator belligi düzedýänçä, bu sagatlar hasaplanmaýar.',
         no_upcoming: 'Entek smena ýok — olary administrator goýýar.',
         recent_marks: 'Soňky bellikler',
+        no_clock_out: 'gidiş ýok',
+        forgotten_col: 'Gidişsiz',
+        forgotten_hint:
+            'Geliş bellendi, gidiş — ýok. Bu sagatlar belligi tertipde düzedilýänçä hasaplanmaýar.',
+        legend_problem: 'gelmedi ýa-da gidiş ýok',
     },
     delivery: {
         comment_ph: 'Mysal: podýezde baranda jaň ediň',
@@ -1223,6 +1390,9 @@ export default {
         do_cancel: 'Ýatyr',
         cancel_reason: 'Ýatyrmagyň sebäbi',
         cancel_title: '№{n} sargydy ýatyrmalymy?',
+        do_cancel_order: 'Sargydy ýatyr',
+        fee_title: 'Eltip bermegiň bahasy, sargyt №{n}',
+        guest_note: 'Myhmanyň kartoçkasyndan',
         complete_title: '№{n} sargydy gowşurmak',
         actual_method: 'Myhman nähili töledi',
         cash_part: 'Nagt, TMT',
@@ -1277,5 +1447,7 @@ export default {
         delivered: 'Eltildi',
         wait_kitchen: 'Aşhanada taýýarlanýar',
         ready: 'Taýýar — alyp gidiň',
+        gone: '{n} sargyt sizden aýryldy: ýatyryldy ýa-da başga kurýere berildi. Ony eltmäň — administratordan soraň.',
+        gone_ok: 'Düşnükli',
     },
 };
