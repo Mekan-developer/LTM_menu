@@ -110,6 +110,23 @@ class Dish extends Model
         return $this->photoUrls()[0] ?? null;
     }
 
+    /**
+     * Превью 400×400 готовых фото, в том же порядке, что photoUrls().
+     *
+     * @return list<string>
+     */
+    public function photoThumbUrls(): array
+    {
+        return array_values($this->photos->filter(fn (DishPhoto $p) => $p->path !== null)
+            ->map(fn (DishPhoto $p) => (string) $p->thumbUrl())->all());
+    }
+
+    /** Превью главного фото. */
+    public function photoThumbUrl(): ?string
+    {
+        return $this->photoThumbUrls()[0] ?? null;
+    }
+
     public function localizedDescription(?string $locale = null): ?string
     {
         return ($locale ?? app()->getLocale()) === 'ru' ? $this->description_ru : $this->description_tm;

@@ -1,7 +1,14 @@
 <script setup>
 // Линия по дням + пунктир прошлого периода. Одна ось — одна величина.
 import { computed, ref } from 'vue';
-import { SERIES, niceTicks, shortDate, useWidth } from './chart';
+import {
+    SERIES,
+    labelEvery,
+    niceTicks,
+    shortDate,
+    showLabel,
+    useWidth,
+} from './chart';
 
 const props = defineProps({
     // [{ date, value, prev, prevDate }]
@@ -38,8 +45,7 @@ const path = (key) =>
         )
         .join(' ');
 
-// Не больше ~10 подписей по оси X.
-const every = computed(() => Math.max(1, Math.ceil(props.points.length / 10)));
+const every = computed(() => labelEvery(props.points.length, iwRef.value));
 
 const hover = ref(null);
 const hp = computed(() =>
@@ -93,7 +99,7 @@ const colW = computed(() => iwRef.value / Math.max(1, props.points.length - 1));
                     </template>
                     <template v-for="(p, i) in points" :key="p.date">
                         <text
-                            v-if="i % every === 0 || i === points.length - 1"
+                            v-if="showLabel(i, points.length, every)"
                             :x="x(i)"
                             :y="H - 8"
                             text-anchor="middle"

@@ -67,6 +67,8 @@ class ActionLogger
 
     public const ROLE_PERMISSIONS_CHANGED = 'role_permissions_changed';
 
+    public const SETTINGS_CHANGED = 'settings_changed';
+
     public function __construct(private readonly ActionLogRepository $logs) {}
 
     /** @param array<string, mixed> $payload */

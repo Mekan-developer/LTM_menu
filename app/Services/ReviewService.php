@@ -7,6 +7,7 @@ use App\Events\LowReviewReceived;
 use App\Models\Order;
 use App\Models\Review;
 use App\Repositories\ReviewRepository;
+use App\Support\GuestLink;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -50,7 +51,7 @@ class ReviewService
             return null;
         }
 
-        return route('guest.review', $review->token);
+        return GuestLink::to('guest.review', $review->token);
     }
 
     public function submit(Review $review, int $rating, ?string $comment): void

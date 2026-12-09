@@ -114,3 +114,76 @@ it('без права «Калькуляция» экраны закрыты', f
     $this->get(route('costing.index'))->assertForbidden();
     $this->get(route('costing.products.index'))->assertForbidden();
 });
+
+it('хранит состав с точностью до 0,1 г', function () {
+    $saffron = Product::factory()->create(['unit' => 'kg', 'price' => 2_000_000]); // 20 000 TMT/кг
+    $dish = Dish::factory()->create();
+
+    $this->put(route('costing.update', $dish), ['lines' => [
+        ['product_id' => $saffron->id, 'quantity' => 0.0015], // 1,5 г
+    ]])->assertSessionHasNoErrors();
+
+    $this->get(route('costing.edit', $dish))
+        ->assertInertia(fn ($page) => $page
+            ->where('dish.ingredients.0.quantity', 0.0015)
+            ->where('dish.ingredients.0.cost', 3000));
+});
+
+it('пока идёт акция, считает наценку и долю и от акционной цены', function () {
+    $this->travelTo('2026-12-08 12:00:00');
+    $p = Product::factory()->create(['unit' => 'pcs', 'price' => 1000]);
+    $onSale = Dish::factory()->create(['price' => 4000, 'sale_price' => 1500]);
+    $saleOver = Dish::factory()->create(['price' => 4000, 'sale_price' => 1500, 'sale_until' => '2026-12-07']);
+    foreach ([$onSale, $saleOver] as $dish) {
+        DishIngredient::create(['dish_id' => $dish->id, 'product_id' => $p->id, 'quantity' => 2]);
+    }
+
+    $rows = collect($this->get(route('costing.index'))->viewData('page')['props']['dishes'])->keyBy('id');
+
+    expect($rows[$onSale->id])
+        ->markup->toEqual(100)
+        ->sale_price->toBe(1500)
+        ->sale_markup->toEqual(-25)
+        ->sale_share->toEqual(133.3)
+        ->and($rows[$saleOver->id])
+        ->sale_price->toBeNull()
+        ->sale_markup->toBeNull()
+        ->sale_share->toBeNull();
+});
+
+it('пишет в Excel количество как есть, а не округлённым до десятых', function () {
+    $p = Product::factory()->create(['unit' => 'kg', 'price' => 1200]);
+    $dish = Dish::factory()->create();
+    DishIngredient::create(['dish_id' => $dish->id, 'product_id' => $p->id, 'quantity' => 0.08]);
+
+    $xlsx = $this->get(route('costing.export', ['dish' => $dish->id]))->assertOk()->getContent();
+
+    expect($xlsx)->toContain('<c r="B5"><v>0.08</v></c>');
+});
+
+it('два продукта с одним названием завести нельзя, регистр не важен', function () {
+    $flour = Product::factory()->create(['name_tm' => 'Un', 'name_ru' => 'Мука']);
+
+    $this->post(route('costing.products.store'), ['name_tm' => 'UN', 'name_ru' => 'Мука высший сорт', 'unit' => 'kg', 'price' => '18'])
+        ->assertSessionHasErrors('name_tm');
+    $this->post(route('costing.products.store'), ['name_tm' => 'Ak un', 'name_ru' => 'Мука', 'unit' => 'kg', 'price' => '18'])
+        ->assertSessionHasErrors('name_ru');
+    // Свои же названия при правке — не дубль.
+    $this->put(route('costing.products.update', $flour), ['name_tm' => 'Un', 'name_ru' => 'Мука', 'unit' => 'kg', 'price' => '20'])
+        ->assertSessionHasNoErrors();
+
+    expect(Product::count())->toBe(1);
+});
+
+it('единицу продукта из рецептов не сменить, у неиспользуемого — можно', function () {
+    $egg = Product::factory()->create(['unit' => 'kg']);
+    DishIngredient::create(['dish_id' => Dish::factory()->create()->id, 'product_id' => $egg->id, 'quantity' => 0.2]);
+    $fresh = Product::factory()->create(['unit' => 'kg']);
+    $asPieces = fn (Product $p) => ['name_tm' => $p->name_tm, 'name_ru' => $p->name_ru, 'unit' => 'pcs', 'price' => '2'];
+
+    $this->put(route('costing.products.update', $egg), $asPieces($egg))->assertSessionHasErrors('unit');
+    $this->put(route('costing.products.update', $fresh), $asPieces($fresh))->assertSessionHasNoErrors();
+
+    expect($egg->fresh()->unit->value)->toBe('kg')
+        ->and($fresh->fresh()->unit->value)->toBe('pcs');
+});

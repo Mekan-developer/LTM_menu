@@ -165,6 +165,8 @@ class OrderRepository
             ->where('station', $station->value)
             ->where('status', OrderItemStatus::Ready->value)
             ->where('ready_at', '>=', now()->subHour())
+            // Оплаченный стол «Подано» уже не отметит — иначе он час висел бы в нижней строке.
+            ->whereHas('order', fn ($q) => $q->whereIn('status', OrderStatus::activeValues()))
             ->with(['order:id,dining_table_id,channel', 'order.table:id,number'])
             ->orderBy('ready_at')
             ->get();

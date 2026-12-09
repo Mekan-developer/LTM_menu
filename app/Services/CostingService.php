@@ -7,7 +7,6 @@ use App\Models\Dish;
 use App\Models\DishIngredient;
 use App\Models\Product;
 use App\Models\StockBalance;
-use App\Models\StockMovement;
 use App\Models\User;
 use App\Repositories\ProductRepository;
 use App\Support\Money;
@@ -37,6 +36,11 @@ class CostingService
      */
     public function updateProduct(Product $product, array $data, User $user): Product
     {
+        // Количества в рецептах и на складе записаны в старой единице: 0,2 кг стали бы 0,2 шт.
+        if ($data['unit'] !== $product->unit->value && ($this->usedInDishes($product) > 0 || $this->hasStockHistory($product))) {
+            throw ValidationException::withMessages(['unit' => __('crm.costing.unit_locked')]);
+        }
+
         $old = $product->price;
         $data['price'] = Money::toMinor($data['price']);
 
@@ -54,14 +58,14 @@ class CostingService
     /** Продукт из состава блюд или с историей склада не удаляем. */
     public function deleteProduct(Product $product): void
     {
-        $used = $product->ingredients()->count();
+        $used = $this->usedInDishes($product);
 
         if ($used > 0) {
             throw ValidationException::withMessages(['product' => __('crm.costing.product_in_use', ['n' => $used])]);
         }
 
         // По продукту были приходы или продажи — история склада должна остаться.
-        if (StockMovement::query()->where('product_id', $product->id)->exists()) {
+        if ($this->hasStockHistory($product)) {
             throw ValidationException::withMessages(['product' => __('crm.stock.product_has_history')]);
         }
 
@@ -69,6 +73,16 @@ class CostingService
             StockBalance::query()->where('product_id', $product->id)->delete();
             $this->products->delete($product);
         });
+    }
+
+    private function usedInDishes(Product $product): int
+    {
+        return $product->ingredients()->count();
+    }
+
+    private function hasStockHistory(Product $product): bool
+    {
+        return $product->stockMovements()->exists();
     }
 
     /**
@@ -97,7 +111,7 @@ class CostingService
             foreach ($lines as $line) {
                 $dish->ingredients()->create([
                     'product_id' => (int) $line['product_id'],
-                    'quantity' => round((float) $line['quantity'], 3),
+                    'quantity' => round((float) $line['quantity'], 4), // до 0,1 г
                 ]);
             }
 

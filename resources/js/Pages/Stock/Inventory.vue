@@ -7,6 +7,7 @@ import Field from '@/Components/Field.vue';
 import Icon from '@/Components/Icon.vue';
 import TextInput from '@/Components/TextInput.vue';
 import { useI18n } from '@/i18n';
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard';
 import { money } from '@/utils/format';
 import { parseQty, qty } from '@/utils/quantity';
 
@@ -29,19 +30,28 @@ const rows = computed(() =>
     props.balances.map((b) => {
         const a = parseQty(actual[b.id]);
         const counted = a !== null && a >= 0;
+        // Что-то вписали, но это не число (или минус) — не считаем молча «не посчитанным».
+        const invalid = !counted && String(actual[b.id] ?? '').trim() !== '';
         const diff = counted ? Math.round((a - b.quantity) * 1000) / 1000 : 0;
-        return { ...b, counted, diff, diffSum: Math.round(diff * b.price) };
+        return {
+            ...b,
+            counted,
+            invalid,
+            diff,
+            diffSum: Math.round(diff * b.price),
+        };
     }),
 );
 const shown = computed(() => {
     const q = search.value.trim().toLowerCase();
     return rows.value.filter(
         (r) =>
-            (!onlyCounted.value || r.counted) &&
+            (!onlyCounted.value || r.counted || r.invalid) &&
             (!q || `${r.name_tm} ${r.name_ru}`.toLowerCase().includes(q)),
     );
 });
 const counted = computed(() => rows.value.filter((r) => r.counted));
+const invalid = computed(() => rows.value.filter((r) => r.invalid));
 const shortage = computed(() =>
     counted.value.reduce((s, r) => s + Math.min(0, r.diffSum), 0),
 );
@@ -55,7 +65,8 @@ const fillExpected = (r) =>
 
 const form = useForm({ counts: [], note: '' });
 function submit() {
-    if (!counted.value.length || form.processing) return;
+    if (!counted.value.length || invalid.value.length || form.processing)
+        return;
     if (
         !confirm(
             t('stock.inventory_confirm', {
@@ -75,6 +86,12 @@ function submit() {
     })).post(route('stock.inventory.store'));
 }
 const firstError = computed(() => Object.values(form.errors)[0] ?? null);
+
+// Пересчёт склада — долгая работа: не теряем его случайным переходом.
+useUnsavedGuard(
+    () => Object.values(actual).some((v) => String(v ?? '').trim() !== ''),
+    () => t('stock.inventory_unsaved'),
+);
 </script>
 
 <template>
@@ -214,6 +231,7 @@ const firstError = computed(() => Object.values(form.errors)[0] ?? null);
                                     size="sm"
                                     mono
                                     :prefix="unit(r.unit)"
+                                    :invalid="r.invalid"
                                     :aria-label="`${t('stock.actual')}: ${loc(r, 'name')}`"
                                 />
                             </td>
@@ -283,6 +301,17 @@ const firstError = computed(() => Object.values(form.errors)[0] ?? null);
             <p v-if="firstError" class="text-sm text-danger" role="alert">
                 {{ firstError }}
             </p>
+            <p
+                v-else-if="invalid.length"
+                class="text-sm text-danger"
+                role="alert"
+            >
+                {{
+                    t('stock.inventory_bad', {
+                        n: invalid.map((r) => loc(r, 'name')).join(', '),
+                    })
+                }}
+            </p>
 
             <div class="flex justify-end gap-2">
                 <Btn variant="ghost" size="lg" :href="route('stock.index')">{{
@@ -291,7 +320,7 @@ const firstError = computed(() => Object.values(form.errors)[0] ?? null);
                 <Btn
                     size="lg"
                     class="min-w-48"
-                    :disabled="!counted.length"
+                    :disabled="!counted.length || invalid.length > 0"
                     :loading="form.processing"
                     @click="submit"
                     >{{ t('stock.save_inventory') }}</Btn

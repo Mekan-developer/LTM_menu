@@ -38,6 +38,43 @@ const shown = computed(() => {
 });
 const missing = computed(() => props.dishes.filter((d) => !d.has_recipe));
 
+// Сортировка по колонке: например, по наценке — сразу видно самые невыгодные блюда.
+// Пока идёт акция, считаем от акционной цены: так блюдо продаётся сейчас.
+const sortKey = ref(null); // null — как в меню
+const sortDir = ref(1);
+const sortValue = {
+    price: (d) => d.sale_price ?? d.price,
+    cost: (d) => (d.has_recipe ? d.cost : null),
+    markup: (d) => d.sale_markup ?? d.markup,
+    share: (d) => (d.has_recipe ? (d.sale_share ?? d.share) : null),
+};
+function sortBy(key) {
+    if (sortKey.value === key) {
+        if (sortDir.value === 1) sortDir.value = -1;
+        else sortKey.value = null;
+    } else {
+        sortKey.value = key;
+        sortDir.value = 1;
+    }
+}
+const sorted = computed(() => {
+    if (!sortKey.value) return shown.value;
+    const value = sortValue[sortKey.value];
+    // Пустые значения («—») всегда внизу.
+    return [...shown.value].sort((a, b) => {
+        const x = value(a);
+        const y = value(b);
+        if (x === null || y === null) return (x === null) - (y === null);
+        return (x - y) * sortDir.value;
+    });
+});
+const ariaSort = (key) =>
+    sortKey.value !== key
+        ? 'none'
+        : sortDir.value === 1
+          ? 'ascending'
+          : 'descending';
+
 const percent = (v) => (v === null ? '—' : `${String(v).replace('.', ',')} %`);
 const open = (d) => router.visit(route('costing.edit', d.id));
 </script>
@@ -60,7 +97,7 @@ const open = (d) => router.visit(route('costing.edit', d.id));
                     <Btn
                         variant="secondary"
                         :href="route('costing.products.index')"
-                        ><Icon name="menu" />{{ t('nav.products') }}</Btn
+                        ><Icon name="basket" />{{ t('nav.products') }}</Btn
                     >
                     <a
                         :href="route('costing.export')"
@@ -126,23 +163,42 @@ const open = (d) => router.visit(route('costing.edit', d.id));
                     >
                         <tr>
                             <th class="px-4 py-2.5">{{ t('costing.dish') }}</th>
-                            <th class="px-4 py-2.5 text-right">
-                                {{ t('costing.price') }}
-                            </th>
-                            <th class="px-4 py-2.5 text-right">
-                                {{ t('costing.cost') }}
-                            </th>
-                            <th class="px-4 py-2.5 text-right">
-                                {{ t('costing.markup') }}
-                            </th>
-                            <th class="px-4 py-2.5 text-right">
-                                {{ t('costing.share') }}
+                            <th
+                                v-for="key in [
+                                    'price',
+                                    'cost',
+                                    'markup',
+                                    'share',
+                                ]"
+                                :key="key"
+                                class="px-2 py-1.5 text-right"
+                                :aria-sort="ariaSort(key)"
+                            >
+                                <button
+                                    type="button"
+                                    class="inline-flex items-center gap-1 rounded-sm px-2 py-1 hover:bg-surface"
+                                    :class="sortKey === key ? 'text-ink' : ''"
+                                    @click="sortBy(key)"
+                                >
+                                    {{ t(`costing.${key}`) }}
+                                    <span
+                                        aria-hidden="true"
+                                        class="w-2 font-mono"
+                                        >{{
+                                            sortKey === key
+                                                ? sortDir === 1
+                                                    ? '↑'
+                                                    : '↓'
+                                                : ''
+                                        }}</span
+                                    >
+                                </button>
                             </th>
                         </tr>
                     </thead>
                     <tbody>
                         <tr
-                            v-for="d in shown"
+                            v-for="d in sorted"
                             :key="d.id"
                             tabindex="0"
                             class="h-12 cursor-pointer border-t border-line hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-none"
@@ -169,23 +225,66 @@ const open = (d) => router.visit(route('costing.edit', d.id));
                                 }}</span>
                             </td>
                             <td class="px-4 text-right font-mono num">
-                                {{ money(d.price) }}
+                                <span
+                                    v-if="d.sale_price !== null"
+                                    class="flex flex-col items-end leading-tight"
+                                    ><span class="font-semibold text-danger">{{
+                                        money(d.sale_price)
+                                    }}</span
+                                    ><s class="text-xs text-ink-3">{{
+                                        money(d.price)
+                                    }}</s></span
+                                >
+                                <template v-else>{{ money(d.price) }}</template>
                             </td>
                             <td class="px-4 text-right font-mono num">
                                 {{ d.has_recipe ? money(d.cost) : '—' }}
                             </td>
-                            <td
-                                class="px-4 text-right font-mono num"
-                                :class="
-                                    d.markup !== null && d.markup < 0
-                                        ? 'font-semibold text-danger'
-                                        : ''
-                                "
-                            >
-                                {{ percent(d.markup) }}
+                            <td class="px-4 text-right font-mono num">
+                                <span
+                                    class="flex flex-col items-end leading-tight"
+                                    ><span
+                                        :class="
+                                            (d.sale_markup ?? d.markup) !==
+                                                null &&
+                                            (d.sale_markup ?? d.markup) < 0
+                                                ? 'font-semibold text-danger'
+                                                : ''
+                                        "
+                                        >{{
+                                            percent(d.sale_markup ?? d.markup)
+                                        }}</span
+                                    ><span
+                                        v-if="d.sale_markup !== null"
+                                        class="text-xs text-ink-3"
+                                        >{{
+                                            t('costing.without_sale', {
+                                                v: percent(d.markup),
+                                            })
+                                        }}</span
+                                    ></span
+                                >
                             </td>
                             <td class="px-4 text-right font-mono num">
-                                {{ d.has_recipe ? percent(d.share) : '—' }}
+                                <span
+                                    class="flex flex-col items-end leading-tight"
+                                    >{{
+                                        d.has_recipe
+                                            ? percent(d.sale_share ?? d.share)
+                                            : '—'
+                                    }}<span
+                                        v-if="
+                                            d.has_recipe &&
+                                            d.sale_share !== null
+                                        "
+                                        class="text-xs text-ink-3"
+                                        >{{
+                                            t('costing.without_sale', {
+                                                v: percent(d.share),
+                                            })
+                                        }}</span
+                                    ></span
+                                >
                             </td>
                         </tr>
                         <tr v-if="!shown.length">

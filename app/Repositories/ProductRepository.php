@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Collection;
 class ProductRepository
 {
     /**
-     * Справочник продуктов с числом блюд, где продукт есть в составе.
+     * Справочник продуктов с числом блюд, где продукт есть в составе, и признаком истории склада.
      *
      * @return Collection<int, Product>
      */
@@ -18,6 +18,7 @@ class ProductRepository
     {
         return Product::query()
             ->withCount('ingredients as dishes_count')
+            ->withExists('stockMovements as has_history')
             ->when(filled($search), function (Builder $q) use ($search) {
                 $term = '%'.mb_strtolower(trim((string) $search)).'%';
                 $q->where(fn (Builder $w) => $w->whereRaw('lower(name_ru) like ?', [$term])

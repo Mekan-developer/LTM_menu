@@ -43,6 +43,8 @@ class MenuPresenter
                         'station' => $d->station->value,
                         'photo_url' => $d->photoUrl(), // главное фото
                         'photos' => $d->photoUrls(),
+                        'photo_thumb_url' => $d->photoThumbUrl(), // превью 400×400 тех же фото
+                        'photo_thumbs' => $d->photoThumbUrls(),
                         'stopped' => $categoryStopped || isset($index['dishes'][$d->id]),
                     ])
                     ->reject(fn (array $d) => $hideStopped && $d['stopped'])

@@ -21,6 +21,9 @@ use Illuminate\Validation\ValidationException;
  */
 class ShiftService
 {
+    /** Повторная отметка в пределах этого времени считается тем же нажатием. */
+    private const CLOCK_DEBOUNCE_SECONDS = 20;
+
     public function __construct(
         private readonly SettingsService $settings,
         private readonly ActionLogger $logger,
@@ -44,7 +47,7 @@ class ShiftService
             ->where('branch_id', Branch::currentId())
             ->where('starts_at', '>=', $from)->where('starts_at', '<', $to)
             ->when($userId, fn ($q, $id) => $q->where('user_id', $id))
-            ->with('attendance')
+            ->with('attendance.shift')
             ->orderBy('starts_at')
             ->get();
     }
@@ -62,6 +65,7 @@ class ShiftService
             ->where('clock_in', '>=', $from)->where('clock_in', '<', $to)
             ->when($userId, fn ($q, $id) => $q->where('user_id', $id))
             ->orderBy('clock_in')
+            ->with('shift')
             ->get();
     }
 
@@ -92,7 +96,10 @@ class ShiftService
      */
     public function copyPreviousWeek(CarbonImmutable $monday, User $actor): int
     {
-        $source = $this->shiftsBetween($monday->subWeek(), $monday);
+        // Заблокированному (уволенному) сотруднику новые смены не ставим.
+        $active = User::query()->where('is_active', true)->pluck('id')->all();
+        $source = $this->shiftsBetween($monday->subWeek(), $monday)
+            ->filter(fn (Shift $s) => in_array($s->user_id, $active, true));
 
         return DB::transaction(function () use ($source, $actor) {
             $created = 0;
@@ -171,6 +178,16 @@ class ShiftService
         return DB::transaction(function () use ($user) {
             $open = $this->openAttendance($user, lock: true);
 
+            // Двойное нажатие («Войти» после последней цифры, дрожащая рука) — одна отметка, а не приход и сразу уход.
+            $justNow = Attendance::query()->where('user_id', $user->id)
+                ->where(fn ($q) => $q->where('clock_in', '>=', now()->subSeconds(self::CLOCK_DEBOUNCE_SECONDS))
+                    ->orWhere('clock_out', '>=', now()->subSeconds(self::CLOCK_DEBOUNCE_SECONDS)))
+                ->latest('id')->first();
+
+            if ($justNow !== null) {
+                return $justNow;
+            }
+
             if ($open !== null) {
                 $open->forceFill(['clock_out' => now()])->save();
 
@@ -201,14 +218,20 @@ class ShiftService
      */
     public function onShiftUserIds(): array
     {
-        return array_values(array_map('intval', Attendance::query()->whereNull('clock_out')->distinct()->pluck('user_id')->all()));
+        return array_values(Attendance::query()->whereNull('clock_out')->with('shift')->get()
+            ->reject(fn (Attendance $a) => $a->isForgotten())
+            ->map(fn (Attendance $a) => (int) $a->user_id)
+            ->unique()->all());
     }
 
+    /** Открытая отметка сотрудника; забытая (без ухода с прошлой смены) не считается. */
     public function openAttendance(User $user, bool $lock = false): ?Attendance
     {
         return Attendance::query()->where('user_id', $user->id)->whereNull('clock_out')
             ->when($lock, fn ($q) => $q->lockForUpdate())
-            ->latest('clock_in')->first();
+            ->with('shift')
+            ->latest('clock_in')->get()
+            ->first(fn (Attendance $a) => ! $a->isForgotten());
     }
 
     /**
@@ -244,12 +267,23 @@ class ShiftService
             throw ValidationException::withMessages(['clock_out' => __('crm.shifts.out_before_in')]);
         }
 
+        // Отметка — то, что уже было: будущее время сделало бы сотрудника «на смене» заранее.
+        foreach (['clock_in' => $in, 'clock_out' => $out] as $field => $moment) {
+            if ($moment?->greaterThan(now())) {
+                throw ValidationException::withMessages([$field => __('crm.shifts.future_mark')]);
+            }
+        }
+
+        $this->assertMarksDoNotOverlap($userId, $in, $out, $attendance?->id);
+
         $before = $attendance ? [
             'in' => $attendance->clock_in->toIso8601String(), 'out' => $attendance->clock_out?->toIso8601String(),
         ] : null;
 
+        // Смена, у которой уже есть своя отметка, второй не получает.
         $shift = Shift::query()->where('user_id', $userId)
             ->where('starts_at', '<=', $in->addHours(3))->where('ends_at', '>=', $in)
+            ->whereDoesntHave('attendance', fn ($q) => $q->when($attendance, fn ($q, $a) => $q->whereKeyNot($a->id)))
             ->orderBy('starts_at')->first();
 
         $data = [
@@ -304,7 +338,7 @@ class ShiftService
     /**
      * Табель за период: план и факт по часам, опоздания, ранние уходы, пропуски.
      *
-     * @return BaseCollection<int, array{user_id: int, name: string, shifts: int, planned_minutes: int, worked_minutes: int, late: int, early: int, missed: int}>
+     * @return BaseCollection<int, array{user_id: int, name: string, shifts: int, planned_minutes: int, worked_minutes: int, late: int, early: int, missed: int, forgotten: int}>
      */
     public function timesheet(CarbonInterface $from, CarbonInterface $to, ?int $userId = null): BaseCollection
     {
@@ -313,6 +347,7 @@ class ShiftService
             ->where('branch_id', Branch::currentId())
             ->where('clock_in', '>=', $from)->where('clock_in', '<', $to)
             ->when($userId, fn ($q, $id) => $q->where('user_id', $id))
+            ->with('shift')
             ->get()->groupBy('user_id');
 
         $users = User::query()->whereIn('id', $shifts->keys()->merge($worked->keys())->unique())
@@ -333,8 +368,38 @@ class ShiftService
                 'late' => $mine->filter(fn (Shift $s) => $this->lateMinutes($s, $s->attendance) > 0)->count(),
                 'early' => $mine->filter(fn (Shift $s) => $this->earlyMinutes($s, $s->attendance) > 0)->count(),
                 'missed' => $mine->filter(fn (Shift $s) => $s->attendance === null && $s->ends_at->isPast())->count(),
+                // Без отметки ухода: эти часы не посчитаны, пока отметку не исправят.
+                'forgotten' => $marks->filter(fn (Attendance $a) => $a->isForgotten())->count(),
             ];
         })->values();
+    }
+
+    /**
+     * Две отметки одного сотрудника не накладываются по времени. Открытая отметка длится до «сейчас»,
+     * забытая — только сам момент прихода (иначе её было бы нельзя закрыть новой).
+     */
+    private function assertMarksDoNotOverlap(int $userId, CarbonInterface $in, ?CarbonInterface $out, ?int $exceptId): void
+    {
+        $end = $out ?? now();
+
+        $clash = Attendance::query()->where('user_id', $userId)
+            ->when($exceptId, fn ($q, $id) => $q->whereKeyNot($id))
+            ->where('clock_in', '<', $end)
+            ->where(fn ($q) => $q->whereNull('clock_out')->orWhere('clock_out', '>', $in))
+            ->with('shift')
+            ->get()
+            ->first(function (Attendance $a) use ($in) {
+                $otherEnd = $a->clock_out ?? ($a->isForgotten() ? $a->clock_in : now());
+
+                return $otherEnd->greaterThan($in);
+            });
+
+        if ($clash !== null) {
+            throw ValidationException::withMessages(['clock_in' => __('crm.shifts.marks_overlap', [
+                'in' => $clash->clock_in->format('d.m H:i'),
+                'out' => $clash->clock_out?->format('H:i') ?? '…',
+            ])]);
+        }
     }
 
     /** @return array{0: CarbonImmutable, 1: CarbonImmutable} */

@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
-import { Link, router, useForm } from '@inertiajs/vue3';
+import { Link, router, useForm, usePage } from '@inertiajs/vue3';
 import QRCode from 'qrcode';
 import AdminLayout from '@/Layouts/AdminLayout.vue';
 import Btn from '@/Components/Btn.vue';
@@ -17,11 +17,13 @@ import {
     TABLE_PRESETS,
     box,
     clamp,
+    STALE_HOURS,
+    isStale,
     overlaps,
     sinceLabel,
 } from '@/Components/Hall/hall';
 import { useI18n } from '@/i18n';
-import { money, phone, time } from '@/utils/format';
+import { dateTime, money, phone, time } from '@/utils/format';
 import { useRealtime } from '@/composables/useRealtime';
 import Select from '@/Components/Select.vue';
 
@@ -32,6 +34,7 @@ const props = defineProps({
     detail: { type: Object, default: null },
     waiters: { type: Array, default: () => [] },
     can: { type: Object, required: true },
+    otherNumbers: { type: Array, default: () => [] },
 });
 
 const { t, loc } = useI18n();
@@ -43,7 +46,7 @@ const mode = ref(
 
 useRealtime('hall', 'hall.changed', (payload) => {
     if (payload && payload.hall_id !== props.hallId) {
-        router.reload({ only: ['halls'] });
+        router.reload({ only: ['halls', 'otherNumbers'] });
         return;
     }
     router.reload({ only: ['board', 'halls', 'detail'] });
@@ -64,10 +67,12 @@ const moving = ref(null); // { orderId, number } | null
 const picking = computed(() => moving.value !== null);
 
 const counts = computed(() => {
-    const c = { free: 0, occupied: 0, bill: 0, reserved: 0, qr: 0 };
+    const c = { free: 0, occupied: 0, bill: 0, reserved: 0, qr: 0, stale: 0 };
     for (const tb of props.board.tables) {
         c[tb.status] = (c[tb.status] ?? 0) + 1;
         if (tb.qr_pending) c.qr++;
+        if (!['free', 'reserved'].includes(tb.status) && isStale(tb.opened_at))
+            c.stale++;
     }
     return c;
 });
@@ -105,6 +110,10 @@ const close = () => {
 };
 
 const order = computed(() => props.detail?.order ?? null);
+const staleOrder = computed(() => isStale(order.value?.opened_at));
+const canOrders = computed(
+    () => usePage().props.auth.user?.permissions?.includes('orders') ?? false,
+);
 const items = computed(() =>
     (order.value?.items ?? []).filter((i) => i.status !== 'removed'),
 );
@@ -117,19 +126,33 @@ const itemTone = (s) =>
         draft: 'outline',
     })[s] ?? 'neutral';
 
-const openTable = () => router.post(route('waiter.open', selectedId.value));
+// Отказ сервера по действию со столом (не на смене, есть неотправленные позиции,
+// стол уже занят) — показываем в панели стола: общих ошибок на странице нет.
+const actionError = ref(null);
+const onActionError = (errors) =>
+    (actionError.value = Object.values(errors)[0] ?? null);
+const openTable = () =>
+    router.post(
+        route('waiter.open', selectedId.value),
+        {},
+        { onError: onActionError },
+    );
 // «Гость пришёл»: заказ по брони открывается на этом столе, предзаказ уходит на кухню.
 const arrive = (bk) =>
     router.post(
         route('bookings.status', bk.id),
         { status: 'arrived' },
-        { preserveScroll: true, onSuccess: () => loadDetail(selectedId.value) },
+        {
+            preserveScroll: true,
+            onSuccess: () => loadDetail(selectedId.value),
+            onError: onActionError,
+        },
     );
 const requestBill = () =>
     router.post(
         route('waiter.bill', order.value.id),
         { stay: 1 },
-        { preserveScroll: true },
+        { preserveScroll: true, onError: onActionError },
     );
 
 const moveTarget = ref(null);
@@ -150,16 +173,25 @@ function moveTo(tableId) {
                 moveTarget.value = null;
                 loadDetail(tableId);
             },
+            onError: onActionError,
         },
     );
 }
 
 const transferTo = ref(null);
+// Передать можно только другому официанту — не тому, у кого стол сейчас.
+const transferTargets = computed(() =>
+    props.waiters.filter((w) => w.id !== order.value?.waiter_id),
+);
 const transfer = () =>
     router.post(
         route('waiter.transfer', order.value.id),
         { waiter_id: transferTo.value, stay: 1 },
-        { preserveScroll: true, onSuccess: () => (transferTo.value = null) },
+        {
+            preserveScroll: true,
+            onSuccess: () => (transferTo.value = null),
+            onError: onActionError,
+        },
     );
 
 const qrImage = ref(null);
@@ -173,7 +205,10 @@ async function toggleQr() {
         width: 240,
     });
 }
-watch(selectedId, () => (qrImage.value = null));
+watch(selectedId, () => {
+    qrImage.value = null;
+    actionError.value = null;
+});
 
 // ===================== Режим «Редактор» =====================
 let seq = 0;
@@ -288,9 +323,10 @@ function freeSpot(w, h) {
         }
     return [0, 0];
 }
+// Номер уникален во всём ресторане — учитываем и столы других залов.
 function nextNumber() {
-    const nums = draft.tables
-        .map((x) => parseInt(x.number, 10))
+    const nums = [...draft.tables.map((x) => x.number), ...props.otherNumbers]
+        .map((n) => parseInt(n, 10))
         .filter((n) => !Number.isNaN(n));
     return String((nums.length ? Math.max(...nums) : 0) + 1);
 }
@@ -657,6 +693,15 @@ function deleteHall() {
                             t('hall.ready')
                         }}</span
                     >
+                    <span
+                        v-if="counts.stale"
+                        class="flex items-center gap-2 font-medium text-ochre-ink"
+                        ><span
+                            class="flex size-4 items-center justify-center rounded-full bg-ochre font-mono text-[10px] font-bold text-ink"
+                            >!</span
+                        >{{ t('hall.stale_mark', { h: STALE_HOURS }) }}
+                        <b class="font-mono">{{ counts.stale }}</b></span
+                    >
                 </div>
 
                 <p
@@ -712,6 +757,13 @@ function deleteHall() {
                             </button>
                         </div>
 
+                        <p
+                            v-if="actionError"
+                            class="mb-3 rounded-md border border-danger bg-danger-soft px-3 py-2 text-sm text-danger"
+                            role="alert"
+                        >
+                            {{ actionError }}
+                        </p>
                         <div
                             v-if="!detail || detail.id !== selected.id"
                             class="flex flex-col gap-2"
@@ -765,7 +817,12 @@ function deleteHall() {
                                 <span class="text-ink-2">{{
                                     t('hall.opened')
                                 }}</span>
-                                <span class="text-right font-mono"
+                                <span
+                                    v-if="staleOrder"
+                                    class="text-right font-mono"
+                                    >{{ dateTime(order.opened_at) }}</span
+                                >
+                                <span v-else class="text-right font-mono"
                                     >{{ time(order.opened_at) }} ·
                                     {{ sinceLabel(order.opened_at) }}</span
                                 >
@@ -783,6 +840,22 @@ function deleteHall() {
                                     order.waiter?.name ?? t('waiter.no_waiter')
                                 }}</span>
                             </div>
+                            <p
+                                v-if="staleOrder"
+                                class="rounded-md bg-ochre-soft px-3 py-2 text-xs text-ochre-ink"
+                            >
+                                {{ t('hall.stale_order', { h: STALE_HOURS }) }}
+                                <Link
+                                    v-if="canOrders"
+                                    :href="
+                                        route('orders.index', {
+                                            show: order.id,
+                                        })
+                                    "
+                                    class="font-semibold underline"
+                                    >№{{ order.id }}</Link
+                                >
+                            </p>
                             <Badge
                                 v-if="order.status === 'bill_requested'"
                                 tone="accent"
@@ -865,7 +938,9 @@ function deleteHall() {
                                     >
                                 </div>
                                 <div
-                                    v-if="can.transfer && waiters.length"
+                                    v-if="
+                                        can.transfer && transferTargets.length
+                                    "
                                     class="flex gap-2"
                                 >
                                     <Select
@@ -875,7 +950,7 @@ function deleteHall() {
                                         :placeholder="t('waiter.pick_waiter')"
                                     >
                                         <option
-                                            v-for="w in waiters"
+                                            v-for="w in transferTargets"
                                             :key="w.id"
                                             :value="w.id"
                                         >

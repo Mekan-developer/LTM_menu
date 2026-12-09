@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\DiningTable;
+use App\Support\GuestLink;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -20,7 +21,7 @@ class TableResource extends JsonResource
             'shape' => $this->shape->value,
             'seats' => $this->seats,
             'is_active' => $this->is_active,
-            'qr_url' => route('guest.menu', $this->qr_token),
+            'qr_url' => GuestLink::to('guest.menu', $this->qr_token),
             'busy' => $this->relationLoaded('activeOrder') && $this->activeOrder !== null,
         ];
     }

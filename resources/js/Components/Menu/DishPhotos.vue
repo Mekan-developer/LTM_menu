@@ -146,11 +146,11 @@ function makeMain(item) {
                         v-if="item.url"
                         :src="item.url"
                         :alt="`${t('menu.photo')} ${index + 1}`"
-                        class="aspect-[4/3] w-full object-cover"
+                        class="aspect-square w-full object-cover"
                     />
                     <span
                         v-else
-                        class="flex aspect-[4/3] w-full animate-pulse items-center justify-center bg-surface-2 px-2 text-center text-xs text-ink-3"
+                        class="flex aspect-square w-full animate-pulse items-center justify-center bg-surface-2 px-2 text-center text-xs text-ink-3"
                         >{{ t('menu.photo_processing') }}</span
                     >
                     <span

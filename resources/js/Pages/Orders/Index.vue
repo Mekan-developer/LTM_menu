@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { router } from '@inertiajs/vue3';
+import { Link, router, usePage } from '@inertiajs/vue3';
 import AdminLayout from '@/Layouts/AdminLayout.vue';
 import Badge from '@/Components/Badge.vue';
 import Drawer from '@/Components/Drawer.vue';
@@ -9,9 +9,10 @@ import OrderActions from '@/Components/Orders/OrderActions.vue';
 import OrderTimeline from '@/Components/Orders/OrderTimeline.vue';
 import DeliveryAddress from '@/Components/DeliveryAddress.vue';
 import Select from '@/Components/Select.vue';
+import { STALE_HOURS, isStale } from '@/Components/Hall/hall.js';
 import TextInput from '@/Components/TextInput.vue';
 import { useI18n } from '@/i18n';
-import { dateTime, money, phone, time } from '@/utils/format';
+import { date, dateTime, money, phone, time } from '@/utils/format';
 
 const props = defineProps({
     period: { type: Object, required: true },
@@ -24,9 +25,16 @@ const props = defineProps({
     trashCount: { type: Number, default: 0 },
     abilities: { type: Object, required: true },
     trashDays: { type: Number, default: 30 },
+    olderActive: { type: Object, default: () => ({ count: 0, since: null }) },
 });
 
 const { t, loc } = useI18n();
+const page = usePage();
+const canHall = computed(() =>
+    ['area_waiter', 'tables', 'reports'].some((p) =>
+        page.props.auth.user?.permissions?.includes(p),
+    ),
+);
 
 // --- Период: по умолчанию сегодня -------------------------------------------
 const iso = (d) =>
@@ -118,7 +126,7 @@ onMounted(() => {
             document.visibilityState === 'visible'
         ) {
             router.reload({
-                only: ['orders', 'summary'],
+                only: ['orders', 'summary', 'olderActive'],
                 preserveScroll: true,
             });
         }
@@ -130,7 +138,8 @@ onUnmounted(() => {
 });
 
 // --- Карточка заказа ----------------------------------------------------------
-const openId = ref(null);
+// Ссылка ?show=ID (из уведомления, из карточки гостя) сразу открывает заказ.
+const openId = ref(props.detail?.id ?? null);
 function open(order) {
     openId.value = order.id;
     router.reload({
@@ -142,6 +151,15 @@ function open(order) {
 const shown = computed(() =>
     props.detail && props.detail.id === openId.value ? props.detail : null,
 );
+
+// Забытые заказы прошлых дней: период — с самого старого до сегодня, только «в работе».
+function showOlderActive() {
+    from.value = props.olderActive.since;
+    to.value = iso(new Date());
+    apply({ from: from.value, to: to.value, status: 'active' });
+}
+const staleActive = (o) =>
+    ['open', 'bill_requested'].includes(o.status) && isStale(o.opened_at);
 
 // --- Корзина: удалённые заказы ------------------------------------------------
 function showTrash(trash) {
@@ -323,6 +341,26 @@ const itemTone = (s) =>
                 </div>
             </div>
 
+            <div
+                v-if="!trash && olderActive.count"
+                role="status"
+                class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-ochre-soft px-4 py-2.5 text-sm text-ochre-ink"
+            >
+                <span>{{
+                    t('orders.older_active', {
+                        n: olderActive.count,
+                        date: date(olderActive.since),
+                    })
+                }}</span>
+                <button
+                    type="button"
+                    class="font-semibold underline underline-offset-2"
+                    @click="showOlderActive"
+                >
+                    {{ t('orders.older_active_show') }}
+                </button>
+            </div>
+
             <!-- Фильтры -->
             <div class="flex flex-wrap items-center gap-2">
                 <div
@@ -385,9 +423,70 @@ const itemTone = (s) =>
                 </div>
             </div>
 
-            <!-- Список -->
+            <!-- Список: на телефоне — карточки, шире — таблица -->
+            <ul class="flex flex-col gap-2 sm:hidden">
+                <li v-for="o in orders.data" :key="o.id">
+                    <button
+                        type="button"
+                        class="flex w-full flex-col gap-1 rounded-lg border bg-surface px-3 py-2.5 text-left text-sm"
+                        :class="
+                            openId === o.id
+                                ? 'border-brand bg-brand-soft'
+                                : 'border-line'
+                        "
+                        @click="open(o)"
+                    >
+                        <span class="flex items-baseline gap-2">
+                            <span class="font-mono font-semibold"
+                                >№{{ o.id }}</span
+                            >
+                            <span class="font-medium">{{ where(o) }}</span>
+                            <span class="ml-auto font-mono font-semibold num">{{
+                                money(o.total)
+                            }}</span>
+                        </span>
+                        <span
+                            class="flex items-center gap-2 text-xs text-ink-3"
+                        >
+                            <span class="font-mono">{{
+                                oneDay && !trash
+                                    ? time(o.opened_at)
+                                    : dateTime(o.opened_at)
+                            }}</span>
+                            <span class="truncate">{{
+                                [o.guest, o.waiter].filter(Boolean).join(' · ')
+                            }}</span>
+                            <span v-if="o.deleted" class="ml-auto shrink-0">{{
+                                o.deleted.by ?? '—'
+                            }}</span>
+                            <Badge
+                                v-else
+                                class="ml-auto shrink-0"
+                                :tone="statusTone(o)"
+                                >{{ statusLabel(o) }}</Badge
+                            >
+                        </span>
+                        <span
+                            v-if="o.deleted?.reason"
+                            class="text-xs text-ink-3"
+                            >{{ o.deleted.reason }}</span
+                        >
+                        <span
+                            v-else-if="staleActive(o)"
+                            class="text-xs font-medium text-ochre-ink"
+                            >{{ t('orders.stale_short') }}</span
+                        >
+                    </button>
+                </li>
+                <li
+                    v-if="!orders.data.length"
+                    class="rounded-lg border border-line bg-surface px-4 py-10 text-center text-sm text-ink-3"
+                >
+                    {{ trash ? t('orders.trash_empty') : t('orders.empty') }}
+                </li>
+            </ul>
             <div
-                class="overflow-x-auto rounded-lg border border-line bg-surface"
+                class="hidden overflow-x-auto rounded-lg border border-line bg-surface sm:block"
             >
                 <table class="w-full min-w-[860px] text-sm">
                     <thead
@@ -491,9 +590,19 @@ const itemTone = (s) =>
                                         o.deleted.reason
                                     }}</span>
                                 </span>
-                                <Badge v-else :tone="statusTone(o)">{{
-                                    statusLabel(o)
-                                }}</Badge>
+                                <span
+                                    v-else
+                                    class="flex flex-col items-start gap-0.5"
+                                >
+                                    <Badge :tone="statusTone(o)">{{
+                                        statusLabel(o)
+                                    }}</Badge>
+                                    <span
+                                        v-if="staleActive(o)"
+                                        class="text-xs font-medium text-ochre-ink"
+                                        >{{ t('orders.stale_short') }}</span
+                                    >
+                                </span>
                             </td>
                         </tr>
                         <tr v-if="!orders.data.length">
@@ -590,6 +699,13 @@ const itemTone = (s) =>
                         })
                     }}</span>
                 </div>
+                <p
+                    v-if="!shown.deleted && staleActive(shown)"
+                    role="status"
+                    class="rounded-md bg-ochre-soft px-3 py-2 text-ochre-ink"
+                >
+                    {{ t('orders.stale', { h: STALE_HOURS }) }}
+                </p>
                 <OrderActions
                     :key="shown.id"
                     :order="shown"
@@ -608,6 +724,25 @@ const itemTone = (s) =>
                             >
                             <span v-if="shown.table_deleted" class="text-ink-3"
                                 >({{ t('orders.table_deleted') }})</span
+                            >
+                            <Link
+                                v-if="
+                                    canHall &&
+                                    shown.hall &&
+                                    !shown.table_deleted &&
+                                    !shown.deleted &&
+                                    ['open', 'bill_requested'].includes(
+                                        shown.status,
+                                    )
+                                "
+                                :href="
+                                    route('hall.index', {
+                                        hall: shown.hall.id,
+                                        table: shown.table_id,
+                                    })
+                                "
+                                class="mt-0.5 block font-semibold underline"
+                                >{{ t('orders.on_hall') }}</Link
                             >
                         </dd>
                     </template>

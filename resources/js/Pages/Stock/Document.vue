@@ -9,6 +9,7 @@ import MoneyInput from '@/Components/MoneyInput.vue';
 import Select from '@/Components/Select.vue';
 import TextInput from '@/Components/TextInput.vue';
 import { useI18n } from '@/i18n';
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard';
 import { money, toMinor } from '@/utils/format';
 import { parseQty, qty } from '@/utils/quantity';
 
@@ -93,6 +94,17 @@ function submit() {
     );
 }
 const firstError = computed(() => Object.values(form.errors)[0] ?? null);
+
+// Начатый документ не теряем молча при переходе по меню.
+const touched = computed(
+    () =>
+        form.note.trim() !== '' ||
+        lines.value.some((l) => l.product_id || String(l.quantity).trim()),
+);
+useUnsavedGuard(
+    () => touched.value && !form.wasSuccessful,
+    () => t('stock.unsaved_leave'),
+);
 </script>
 
 <template>
@@ -117,6 +129,16 @@ const firstError = computed(() => Object.values(form.errors)[0] ?? null);
                 <p class="text-sm text-ink-2">
                     {{ t(`stock.${type}_hint`) }}
                 </p>
+            </div>
+
+            <div
+                v-if="!products.length"
+                class="flex flex-col items-start gap-3 rounded-lg border border-line bg-surface p-5 text-sm"
+            >
+                <p class="text-ink-2">{{ t('stock.no_products') }}</p>
+                <Btn :href="route('costing.products.index')"
+                    ><Icon name="plus" />{{ t('costing.add_products') }}</Btn
+                >
             </div>
 
             <!-- Причина списания -->

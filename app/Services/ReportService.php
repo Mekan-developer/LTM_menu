@@ -8,6 +8,7 @@ use App\Models\Tip;
 use App\Repositories\PaymentRepository;
 use App\Repositories\ReportRepository;
 use App\Repositories\ReviewRepository;
+use App\Support\Costing;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
@@ -19,6 +20,12 @@ use Illuminate\Support\Carbon;
 class ReportService
 {
     public const MAX_DAYS = 366;
+
+    /**
+     * Дольше гости за столом не сидят: заказ, который забыли закрыть (или закрыли через сутки),
+     * иначе «занимал» бы стол все дни до сих пор и закрашивал всю карту загрузки.
+     */
+    public const MAX_STAY_HOURS = 6;
 
     public function __construct(
         private readonly PaymentRepository $payments,
@@ -201,7 +208,7 @@ class ReportService
     /**
      * Загрузка зала: среднее число занятых столов по дню недели (1 = пн) и часу.
      *
-     * @return array{matrix: list<list<float>>, max: float, tables: int}
+     * @return array{matrix: list<list<float>>, max: float, tables: int, max_stay_hours: int}
      */
     public function hallLoad(CarbonImmutable $from, CarbonImmutable $to): array
     {
@@ -209,8 +216,11 @@ class ReportService
         $busy = []; // "Y-m-d H" => [table_id => true]
 
         foreach ($this->reports->tableOccupancy($from, $to) as $row) {
-            $start = CarbonImmutable::parse($row->opened_at)->max($from)->startOfHour();
-            $end = CarbonImmutable::parse($row->closed_at ?? $now)->min($to);
+            $opened = CarbonImmutable::parse($row->opened_at);
+            $start = $opened->max($from)->startOfHour();
+            $end = CarbonImmutable::parse($row->closed_at ?? $now)
+                ->min($opened->addHours(self::MAX_STAY_HOURS))
+                ->min($to);
 
             for ($h = $start; $h->lessThanOrEqualTo($end); $h = $h->addHour()) {
                 $busy[$h->format('Y-m-d H')][$row->dining_table_id] = true;
@@ -247,35 +257,70 @@ class ReportService
             $matrix[] = $row;
         }
 
-        return ['matrix' => $matrix, 'max' => $max, 'tables' => $this->reports->tablesCount()];
+        return ['matrix' => $matrix, 'max' => $max, 'tables' => $this->reports->tablesCount(), 'max_stay_hours' => self::MAX_STAY_HOURS];
     }
 
     /**
-     * Самые продаваемые и самые редкие блюда. Себестоимость и наценка — с разделом «Калькуляция».
+     * Самые продаваемые и самые редкие блюда, и прибыль по каждому проданному блюду:
+     * себестоимость порции по калькуляции (текущие цены продуктов) × количество.
+     * Выручка блюда — по цене в счёте, без скидки на весь счёт.
      *
-     * @return array{top: array<int, array<string, mixed>>, rare: array<int, array<string, mixed>>}
+     * @return array{top: array<int, array<string, mixed>>, rare: array<int, array<string, mixed>>, profit: array<int, array<string, mixed>>, profit_totals: array{amount: int, cost: int, profit: int, share: ?float, without_recipe: int}}
      */
     public function dishes(CarbonInterface $from, CarbonInterface $to, int $limit = 10): array
     {
         $sales = $this->reports->dishSales($from, $to);
-        $rows = $sales->map(fn ($r) => [
-            'dish_id' => $r->dish_id,
-            'name_tm' => $r->name_tm,
-            'name_ru' => $r->name_ru,
-            'qty' => (int) $r->qty,
-            'amount' => (int) $r->amount,
-        ]);
+        /** @var list<int> $ids */
+        $ids = $sales->pluck('dish_id')->filter()->map(fn ($id) => (int) $id)->unique()->values()->all();
+        $costs = $this->reports->dishesWithRecipes($ids)
+            ->mapWithKeys(fn ($dish) => [$dish->id => $dish->ingredients->isEmpty() ? null : Costing::of($dish)['cost']]);
 
-        // Блюда из меню без единой продажи — тоже «редкие».
+        $rows = $sales->map(function ($r) use ($costs) {
+            $qty = (int) $r->qty;
+            $amount = (int) $r->amount;
+            $portion = $r->dish_id === null ? null : $costs->get((int) $r->dish_id);
+            $cost = $portion === null ? null : $portion * $qty;
+
+            return [
+                'dish_id' => $r->dish_id === null ? null : (int) $r->dish_id,
+                'name_tm' => $r->name_tm,
+                'name_ru' => $r->name_ru,
+                'qty' => $qty,
+                'amount' => $amount,
+                'cost' => $cost,
+                'profit' => $cost === null ? null : $amount - $cost,
+                'share' => $cost === null || $amount <= 0 ? null : round($cost / $amount * 100, 1),
+            ];
+        });
+
+        // Самые редкие — то, что не попало в самые продаваемые, и блюда меню без единой продажи.
+        $top = $rows->sortByDesc('qty')->take($limit)->values();
+        $inTop = $top->pluck('dish_id')->filter()->all();
         $sold = $rows->pluck('dish_id')->filter()->all();
         $unsold = $this->reports->activeDishes()
             ->reject(fn ($d) => in_array($d->id, $sold, true))
-            ->map(fn ($d) => ['dish_id' => $d->id, 'name_tm' => $d->name_tm, 'name_ru' => $d->name_ru, 'qty' => 0, 'amount' => 0]);
+            ->map(fn ($d) => [
+                'dish_id' => $d->id, 'name_tm' => $d->name_tm, 'name_ru' => $d->name_ru,
+                'qty' => 0, 'amount' => 0, 'cost' => null, 'profit' => null, 'share' => null,
+            ]);
+
+        $withCost = $rows->whereNotNull('cost');
+        $amount = (int) $withCost->sum('amount');
+        $cost = (int) $withCost->sum('cost');
 
         return [
-            'top' => $rows->sortByDesc('qty')->take($limit)->values()->all(),
-            'rare' => $rows->filter(fn ($r) => $r['dish_id'] !== null)->concat($unsold)
-                ->sortBy('qty')->take($limit)->values()->all(),
+            'top' => $top->all(),
+            'rare' => $rows->filter(fn ($r) => $r['dish_id'] !== null && ! in_array($r['dish_id'], $inTop, true))
+                ->concat($unsold)->sortBy('qty')->take($limit)->values()->all(),
+            // Без калькуляции прибыль не посчитать — такие блюда в конце списка.
+            'profit' => $rows->sortBy(fn ($r) => [$r['profit'] === null ? 1 : 0, -($r['profit'] ?? 0)])->values()->all(),
+            'profit_totals' => [
+                'amount' => $amount,
+                'cost' => $cost,
+                'profit' => $amount - $cost,
+                'share' => $amount > 0 ? round($cost / $amount * 100, 1) : null,
+                'without_recipe' => $rows->whereNull('cost')->count(),
+            ],
         ];
     }
 

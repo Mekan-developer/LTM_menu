@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Reviews;
 
+use App\Enums\Permission;
 use App\Http\Controllers\Controller;
 use App\Models\Review;
 use App\Repositories\ReviewRepository;
@@ -19,15 +20,18 @@ class ReviewController extends Controller
         $onlyLow = $request->boolean('low');
         $page = $this->reviews->submitted($onlyLow);
 
-        // Открыли раздел — уведомление о низких оценках прочитано.
+        // Открыли раздел — низкие оценки, показанные на экране, прочитаны.
         $unseenIds = collect($page->items())
             ->filter(fn (Review $r) => $r->isLow() && $r->seen_at === null)
-            ->pluck('id')->all();
-        $this->reviews->markLowSeen();
+            ->map(fn (Review $r) => $r->id)
+            ->values()
+            ->all();
+        $this->reviews->markLowSeen($unseenIds);
 
         return Inertia::render('Reviews/Index', [
             'filter' => ['low' => $onlyLow],
             'stats' => $this->reviews->stats(),
+            'canOrders' => $request->user()->hasPermission(Permission::Orders),
             'reviews' => [
                 'data' => collect($page->items())->map(fn (Review $r) => [
                     'id' => $r->id,
@@ -35,6 +39,7 @@ class ReviewController extends Controller
                     'comment' => $r->comment,
                     'submitted_at' => $r->submitted_at?->toIso8601String(),
                     'table' => $r->order?->table?->number,
+                    'channel' => $r->order?->channel->value,
                     'order_id' => $r->order_id,
                     'total' => $r->order?->total,
                     'waiter' => $r->waiter?->name,

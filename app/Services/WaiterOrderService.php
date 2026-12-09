@@ -115,6 +115,8 @@ class WaiterOrderService
     {
         $order = $item->loadMissing('order')->order;
         $this->assertCanHandle($order, $user);
+        // Оплаченный счёт не меняется: иначе сумма заказа разойдётся с оплатой.
+        $this->assertActive($order);
 
         if ($item->status === OrderItemStatus::Removed) {
             return;
@@ -152,6 +154,8 @@ class WaiterOrderService
         if ($wasOnKitchen) {
             $this->realtime->send(new KitchenBoardChanged([$item->station->value]));
         }
+        // Сумма счёта изменилась — касса перечитывает открытый счёт.
+        $this->realtime->send(new CashierQueueChanged($order->id));
     }
 
     public function sendToKitchen(Order $order, User $waiter): int
@@ -186,6 +190,7 @@ class WaiterOrderService
         });
 
         $this->realtime->send(new KitchenBoardChanged($stations));
+        $this->realtime->send(new CashierQueueChanged($order->id));
 
         return count($stations);
     }
@@ -219,6 +224,7 @@ class WaiterOrderService
         });
 
         $this->realtime->send(new KitchenBoardChanged($stations));
+        $this->realtime->send(new CashierQueueChanged($order->id));
         $this->realtime->hallOf($order);
     }
 
@@ -247,6 +253,7 @@ class WaiterOrderService
             }
         });
 
+        $this->realtime->send(new CashierQueueChanged($order->id));
         $this->realtime->hallOf($order);
     }
 
@@ -271,6 +278,15 @@ class WaiterOrderService
         $this->assertCanHandle($order, $waiter);
         $this->assertActive($order);
 
+        // Касса такой счёт всё равно не примет — говорим официанту сразу, а не кассиру потом.
+        if ($order->hasUnsentItems()) {
+            throw ValidationException::withMessages(['order' => __('crm.cashier.unsent_items')]);
+        }
+
+        if (! $order->items()->whereIn('status', OrderItemStatus::billable())->exists()) {
+            throw ValidationException::withMessages(['order' => __('crm.cashier.empty')]);
+        }
+
         $order->forceFill([
             'status' => OrderStatus::BillRequested->value,
             'bill_requested_at' => now(),
@@ -292,6 +308,12 @@ class WaiterOrderService
 
         if (! $target->is_active || ! $target->hasPermission(Permission::AreaWaiter)) {
             throw ValidationException::withMessages(['waiter_id' => __('crm.order.bad_waiter')]);
+        }
+
+        $this->assertActive($order);
+
+        if ($order->waiter_id === $target->id) {
+            throw ValidationException::withMessages(['waiter_id' => __('crm.order.same_waiter')]);
         }
 
         $from = $order->waiter_id;

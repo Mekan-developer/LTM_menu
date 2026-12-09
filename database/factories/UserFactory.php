@@ -6,6 +6,7 @@ use App\Enums\SystemRole;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
+use Illuminate\Support\Str;
 
 /** @extends Factory<User> */
 class UserFactory extends Factory
@@ -16,7 +17,8 @@ class UserFactory extends Factory
     {
         return [
             'name' => fake()->name(),
-            'login' => fake()->unique()->userName(),
+            // Как в форме сотрудника: буквы, цифры, «-» и «_», строчные.
+            'login' => Str::lower(str_replace('.', '_', fake()->unique()->userName())),
             'password' => static::$password ??= 'password',
             'pin' => null,
             'role_id' => Role::factory(),

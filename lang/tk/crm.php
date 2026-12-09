@@ -7,6 +7,8 @@ return [
 
     'errors' => [
         'forbidden' => 'Bu hereket üçin hukugyňyz ýok',
+        'expired' => 'Sahypa köne boldy. Täzeläp, gaýtadan synanyşyň.',
+        'too_many' => 'Gaty köp synanyşyk. Bir minut garaşyp, gaýtadan synanyşyň.',
     ],
 
     'auth' => [
@@ -24,6 +26,7 @@ return [
     'stop' => [
         'added' => 'Stop-sanawa goşuldy',
         'removed' => 'Stop-sanawdan aýryldy',
+        'until_past' => 'Bu wagt eýýäm geçdi — häzirkiden giçräk wagt saýlaň',
     ],
 
     'order' => [
@@ -34,6 +37,7 @@ return [
         'nothing_to_send' => 'Aşhana üçin täze pozisiýa ýok',
         'batch_not_found' => 'Pozisiýalar eýýäm işlenildi',
         'bad_waiter' => 'Bu işgäre stoly berip bolmaýar',
+        'same_waiter' => 'Stol eýýäm şu ofisiantda',
         'not_your_table' => 'Bu başga ofisiantyň stoly',
         'closed' => 'Sargyt eýýäm ýapyldy',
         'sent' => 'Aşhana iberildi',
@@ -71,10 +75,13 @@ return [
         'paid' => 'Töleg kabul edildi',
         'cancelled' => 'Töleg ýatyryldy',
         'tip_invalid' => 'Çaý pulunyň mukdary nädogry',
+        'total_changed' => 'Hasap açyk wagty üýtgedi: indi :sum. Pozisiýalary barlaň we tölegi täzeden kabul ediň',
+        'nothing_to_receive' => 'Kabul etmäge zat ýok: bu kurýeriň nagt puly eýýäm tabşyryldy',
     ],
 
     'staff' => [
         'cannot_block_self' => 'Özüňizi petikläp bilmeýärsiňiz',
+        'own_role' => 'Öz roluňyzy üýtgedip bilmeýärsiňiz — muny «Işgärler we hukuklar» hukugy bolan başga işgär edýär',
         'role_system' => 'TZ-daky rollary pozup bolmaýar',
         'role_has_users' => 'Bu rolda işgärler bar',
         'owner_protected' => 'Eýesiniň maglumatlaryny diňe Eýesiniň özi üýtgedýär',
@@ -116,6 +123,11 @@ return [
         'dish' => 'Nahar',
         'qty' => 'Sany',
         'amount' => 'Jemi',
+        'profit_title' => 'Naharlar boýunça girdeji',
+        'cost' => 'Özüne düşýän bahasy',
+        'profit' => 'Girdeji',
+        'cost_share' => 'Özüne düşýän bahanyň paýy, %',
+        'no_recipe' => 'kalkulýasiýa ýok',
         'waiter' => 'Ofisiant',
         'avg_rating' => 'Ortaça baha',
         'reviews' => 'Teswirler',
@@ -141,6 +153,8 @@ return [
         'unnamed' => 'Myhman',
         'phone_invalid' => 'Telefon belgisi +993 XX XXXXXX görnüşinde bolmaly',
         'phone_taken' => 'Bu belgili myhman eýýäm bar',
+        'has_bookings' => 'Myhmanyň bronlary bar — kartoçkany pozup bolmaýar, ýogsa bronlar myhmanyň kontaktyny ýitirer.',
+        'birthday_future' => 'Doglan güni şu gün ýa-da geljekde bolup bilmez.',
         'name' => 'Ady',
         'phone' => 'Telefon',
         'birthday' => 'Doglan güni',
@@ -150,6 +164,7 @@ return [
         'spent' => 'Satyn alyş jemi',
         'last_visit' => 'Soňky gelşi',
         'since' => 'Bazada şundan bäri',
+        'bonus_balance' => 'Bonuslar',
     ],
 
     'bookings' => [
@@ -159,6 +174,7 @@ return [
         'bad_transition' => 'Bronuň ýagdaýyny beýle üýtgedip bolmaýar',
         'no_table' => 'Ilki bron üçin stol belläň',
         'in_past' => 'Geçen wagta bronlap bolmaýar',
+        'arrive_other_day' => 'Gelendigini diňe bron güni belläp bolýar. Myhman başga gün gelen bolsa, brony şu güne geçiriň.',
         'table_taken' => ':n stol bu wagtda eýýäm bronlanan',
     ],
 
@@ -179,6 +195,8 @@ return [
         'category' => 'Kategoriýa',
         'dish' => 'Nahar',
         'lines' => 'Önüm sany',
+        'product_exists' => 'Şeýle atly önüm eýýäm bar.',
+        'unit_locked' => 'Ölçeg birligini üýtgedip bolmaýar: önüm naharlaryň düzüminde ýa-da ammarda bar we mukdarlar köne birlikde ýazylan. Täze önüm dörediň.',
         'product_in_use' => 'Önüm naharlaryň düzüminde bar: :n. Ilki reseptlerden aýyryň.',
         'resale_one' => 'Taýýar önümiň düzüminde bir haryt bolýar.',
         'duplicate' => 'Önüm düzümde eýýäm bar — onuň setirinde mukdaryny üýtgediň.',
@@ -204,6 +222,8 @@ return [
     'shifts' => [
         'overlap' => 'Işgäriň bu wagtda eýýäm smenasy bar.',
         'bad_period' => 'Soňy başyndan öň.',
+        'future_mark' => 'Bellik wagty entek gelmedi',
+        'marks_overlap' => 'Işgäriň başga belligi bilen gabat gelýär: :in–:out',
         'out_before_in' => 'Gidiş gelişden soň bolmaly.',
         'clock_in_first' => ':name gelenini bellemedi — ilki planşetde belläň.',
         'clocked_in' => ':name: geldi :time.',

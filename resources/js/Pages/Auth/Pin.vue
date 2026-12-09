@@ -1,6 +1,6 @@
 <script setup>
-import { ref } from 'vue';
-import { Link, useForm } from '@inertiajs/vue3';
+import { onUnmounted, ref, watch } from 'vue';
+import { Link, useForm, usePoll } from '@inertiajs/vue3';
 import AuthLayout from '@/Layouts/AuthLayout.vue';
 import PinPad from '@/Components/PinPad.vue';
 import { useI18n } from '@/i18n';
@@ -8,6 +8,10 @@ import { useI18n } from '@/i18n';
 defineProps({ staff: { type: Array, default: () => [] } });
 
 const { t } = useI18n();
+
+// Планшет стоит на PIN-экране сутками: список «на смене» обновляется сам, а вместе с ним продлевается сессия
+// (иначе первый вход после долгого простоя упирался бы в устаревшую страницу).
+usePoll(60000, { only: ['staff'] });
 const selected = ref(null);
 // Войти в систему или только отметить приход/уход (ТЗ 2.12) — тот же PIN.
 const mode = ref('login');
@@ -21,7 +25,25 @@ function choose(person, nextMode = 'login') {
     form.pin = '';
 }
 
-const submit = () =>
+// Планшет общий: если человек ушёл, не дожидаясь, имя и поле PIN не должны висеть на экране.
+const IDLE_MS = 30000;
+let idle = null;
+watch(
+    () => [selected.value, mode.value, form.pin],
+    () => {
+        clearTimeout(idle);
+        if (selected.value)
+            idle = setTimeout(() => {
+                selected.value = null;
+                form.pin = '';
+                form.clearErrors();
+            }, IDLE_MS);
+    },
+);
+onUnmounted(() => clearTimeout(idle));
+
+function submit() {
+    if (form.processing) return;
     form.post(route(mode.value === 'clock' ? 'pin.clock' : 'pin.store'), {
         onError: () => {
             form.pin = '';
@@ -30,6 +52,7 @@ const submit = () =>
             if (mode.value === 'clock') selected.value = null;
         },
     });
+}
 </script>
 
 <template>
@@ -132,6 +155,7 @@ const submit = () =>
                 <PinPad
                     v-model="form.pin"
                     :error="form.errors.pin"
+                    :disabled="form.processing"
                     @complete="submit"
                 />
                 <button

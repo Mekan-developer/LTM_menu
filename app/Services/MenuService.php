@@ -10,7 +10,6 @@ use App\Repositories\MenuRepository;
 use App\Support\Money;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 
 class MenuService
 {
@@ -35,7 +34,7 @@ class MenuService
     {
         DB::transaction(function () use ($category) {
             $category->load('dishes.photos');
-            $category->dishes->each(fn (Dish $d) => $d->photos->each(fn (DishPhoto $p) => $this->deleteFile($p->path)));
+            $category->dishes->each(fn (Dish $d) => $d->photos->each(fn (DishPhoto $p) => $p->deleteFiles()));
             $category->stopEntry()->delete();
             $category->delete();
         });
@@ -86,7 +85,7 @@ class MenuService
 
     public function deleteDish(Dish $dish): void
     {
-        $dish->photos()->get()->each(fn (DishPhoto $p) => $this->deleteFile($p->path));
+        $dish->photos()->get()->each(fn (DishPhoto $p) => $p->deleteFiles());
         $dish->stopEntry()->delete();
         $dish->delete();
     }
@@ -102,7 +101,7 @@ class MenuService
     private function syncPhotos(Dish $dish, array $photos, array $removedIds, array $order): void
     {
         $dish->photos()->whereKey($removedIds)->get()->each(function (DishPhoto $photo) {
-            $this->deleteFile($photo->path);
+            $photo->deleteFiles();
             $photo->delete();
         });
 
@@ -128,13 +127,6 @@ class MenuService
 
         foreach ($queued as [$id, $tmp]) {
             ConvertDishPhotoToWebp::dispatch($id, $tmp);
-        }
-    }
-
-    private function deleteFile(?string $path): void
-    {
-        if ($path) {
-            Storage::disk('public')->delete($path);
         }
     }
 

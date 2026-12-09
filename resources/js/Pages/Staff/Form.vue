@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { useFirstError } from '@/composables/useFirstError';
-import { useForm } from '@inertiajs/vue3';
+import { useForm, usePage } from '@inertiajs/vue3';
 import AdminLayout from '@/Layouts/AdminLayout.vue';
 import Btn from '@/Components/Btn.vue';
 import Field from '@/Components/Field.vue';
@@ -15,6 +15,14 @@ const props = defineProps({
 
 const { t, loc } = useI18n();
 const editing = computed(() => props.user !== null);
+const me = usePage().props.auth.user;
+// Свою роль не меняют (иначе Владелец мог бы остаться без прав), роль Владельца назначает только Владелец.
+const isSelf = computed(() => editing.value && props.user.id === me.id);
+const roleChoices = computed(() =>
+    props.roles.filter(
+        (r) => me.is_owner || !r.is_owner || r.id === props.user?.role_id,
+    ),
+);
 
 const form = useForm({
     name: props.user?.name ?? '',
@@ -45,14 +53,14 @@ function submit() {
 </script>
 
 <template>
-    <AdminLayout :title="editing ? t('staff.edit') : t('staff.add')">
+    <AdminLayout :title="editing ? user.name : t('staff.new')">
         <form
             ref="formElement"
             class="mx-auto flex max-w-2xl flex-col gap-5"
             @submit.prevent="submit"
         >
             <h1 class="text-[32px] leading-[38px] font-semibold tracking-tight">
-                {{ editing ? t('staff.edit') : t('staff.add') }}
+                {{ editing ? user.name : t('staff.new') }}
             </h1>
 
             <section
@@ -124,6 +132,13 @@ function submit() {
                         @input="onPin"
                     />
                 </Field>
+                <p
+                    v-if="editing && user.pin_locked"
+                    class="rounded-md border border-danger px-3 py-2 text-sm text-danger sm:col-span-2"
+                    role="status"
+                >
+                    {{ t('staff.pin_locked_hint') }}
+                </p>
                 <label
                     v-if="editing && user.has_pin"
                     class="flex items-center gap-2 text-sm sm:col-span-2"
@@ -147,12 +162,13 @@ function submit() {
                     role="radiogroup"
                 >
                     <button
-                        v-for="role in roles"
+                        v-for="role in roleChoices"
                         :key="role.id"
                         type="button"
                         role="radio"
                         :aria-checked="form.role_id === role.id"
-                        class="flex h-12 items-center justify-between rounded-md border px-3 text-left text-sm"
+                        :disabled="isSelf && form.role_id !== role.id"
+                        class="flex h-12 items-center justify-between rounded-md border px-3 text-left text-sm disabled:cursor-not-allowed disabled:opacity-45"
                         :class="
                             form.role_id === role.id
                                 ? 'border-2 border-brand bg-brand-soft font-semibold'
@@ -171,7 +187,9 @@ function submit() {
                 <p v-if="form.errors.role_id" class="text-xs text-danger">
                     {{ form.errors.role_id }}
                 </p>
-                <p class="text-xs text-ink-3">{{ t('staff.one_role') }}</p>
+                <p class="text-xs text-ink-3">
+                    {{ isSelf ? t('staff.own_role') : t('staff.one_role') }}
+                </p>
             </section>
 
             <div class="flex justify-end gap-2">

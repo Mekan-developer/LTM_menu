@@ -93,3 +93,37 @@ it('доставка становится готовой только после
 
     expect($delivery->fresh()->status)->toBe(DeliveryStatus::Ready);
 });
+
+it('заказ, удалённый в корзину, уходит с экрана кухни, а после восстановления возвращается', function () {
+    [$first] = twoDishesOnKitchen();
+    $order = Order::sole();
+    $this->actingAs(staff(SystemRole::Owner))
+        ->delete(route('orders.destroy', $order), ['reason' => 'ошибочный заказ'])->assertSessionHasNoErrors();
+    $this->actingAs(staff(SystemRole::Cook));
+
+    $this->get(route('kitchen.index', 'kitchen'))->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page->has('board.tickets', 0));
+    $this->post(route('kitchen.ready', $first))->assertNotFound();
+    expect($first->fresh()->status)->toBe(OrderItemStatus::Sent);
+
+    $this->actingAs(staff(SystemRole::Owner))->post(route('orders.restore', $order));
+    $this->actingAs(staff(SystemRole::Cook));
+
+    $this->get(route('kitchen.index', 'kitchen'))
+        ->assertInertia(fn (AssertableInertia $page) => $page->has('board.tickets', 1));
+});
+
+it('оплаченный стол уходит из «Ждут выдачи»', function () {
+    [$first] = twoDishesOnKitchen();
+    $this->post(route('kitchen.ready', $first));
+
+    $this->get(route('kitchen.index', 'kitchen'))
+        ->assertInertia(fn (AssertableInertia $page) => $page->has('board.pickup', 1));
+
+    $this->actingAs(staff(SystemRole::Cashier))
+        ->post(route('cashier.pay', Order::sole()), ['method' => 'cash'])->assertSessionHasNoErrors();
+    $this->actingAs(staff(SystemRole::Cook));
+
+    $this->get(route('kitchen.index', 'kitchen'))
+        ->assertInertia(fn (AssertableInertia $page) => $page->has('board.pickup', 0));
+});

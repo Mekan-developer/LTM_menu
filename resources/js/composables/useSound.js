@@ -1,25 +1,68 @@
+import { ref } from 'vue';
+
 // Короткие сигналы без аудиофайлов (Web Audio). Разные звуки для разных событий.
 let ctx = null;
 
-function tone(freq, start, duration, gain = 0.18) {
+// Браузер включает звук только после касания страницы. После перезагрузки ТВ на кухне
+// никто не трогает экран — сигнал нового заказа молчал бы, а повар об этом не знал бы.
+const blocked = ref(false);
+
+function audio() {
     ctx ??= new (window.AudioContext || window.webkitAudioContext)();
-    const osc = ctx.createOscillator();
-    const amp = ctx.createGain();
+    return ctx;
+}
+
+function unlock() {
+    try {
+        const c = audio();
+        if (c.state === 'running') {
+            blocked.value = false;
+            return;
+        }
+        c.resume().then(() => {
+            blocked.value = c.state !== 'running';
+        });
+    } catch {
+        /* Web Audio недоступен */
+    }
+}
+
+if (typeof window !== 'undefined') {
+    ['pointerdown', 'keydown'].forEach((e) =>
+        window.addEventListener(e, unlock, { passive: true }),
+    );
+}
+
+/** Проверить, разрешён ли звук, не дожидаясь первого сигнала. */
+function check() {
+    try {
+        blocked.value = audio().state !== 'running';
+    } catch {
+        blocked.value = false;
+    }
+}
+
+function tone(freq, start, duration, gain = 0.18) {
+    const c = audio();
+    const osc = c.createOscillator();
+    const amp = c.createGain();
     osc.type = 'sine';
     osc.frequency.value = freq;
-    amp.gain.setValueAtTime(0, ctx.currentTime + start);
-    amp.gain.linearRampToValueAtTime(gain, ctx.currentTime + start + 0.01);
+    amp.gain.setValueAtTime(0, c.currentTime + start);
+    amp.gain.linearRampToValueAtTime(gain, c.currentTime + start + 0.01);
     amp.gain.exponentialRampToValueAtTime(
         0.0001,
-        ctx.currentTime + start + duration,
+        c.currentTime + start + duration,
     );
-    osc.connect(amp).connect(ctx.destination);
-    osc.start(ctx.currentTime + start);
-    osc.stop(ctx.currentTime + start + duration + 0.02);
+    osc.connect(amp).connect(c.destination);
+    osc.start(c.currentTime + start);
+    osc.stop(c.currentTime + start + duration + 0.02);
 }
 
 export function useSound() {
     return {
+        blocked,
+        check,
         newOrder: () => {
             try {
                 tone(880, 0, 0.18);

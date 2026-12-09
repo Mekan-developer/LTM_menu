@@ -9,9 +9,11 @@ use App\Http\Requests\Bookings\BookingStatusRequest;
 use App\Models\Booking;
 use App\Models\BookingItem;
 use App\Repositories\BookingRepository;
+use App\Repositories\GuestRepository;
 use App\Repositories\MenuRepository;
 use App\Services\BookingService;
 use App\Support\MenuPresenter;
+use App\Support\Phone;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -27,6 +29,7 @@ class BookingController extends Controller
         private readonly BookingService $service,
         private readonly MenuRepository $menu,
         private readonly MenuPresenter $presenter,
+        private readonly GuestRepository $guests,
     ) {}
 
     public function index(Request $request): Response
@@ -74,6 +77,25 @@ class BookingController extends Controller
             $request->string('time')->value(),
             $request->integer('booking') ?: null,
         ));
+    }
+
+    /**
+     * Гость из базы по телефону: администратор сразу видит имя и пометки (аллергии, любимый стол).
+     * Имя существующего гостя бронь не меняет — оно правится в его карточке.
+     */
+    public function guest(Request $request): JsonResponse
+    {
+        $phone = Phone::normalize($request->string('phone')->value());
+        $guest = $phone !== null ? $this->guests->findByPhone($phone) : null;
+
+        if ($guest === null) {
+            return response()->json(null);
+        }
+
+        // Гость без имени (завели на кассе по одному телефону): имя из брони его заменит.
+        return response()->json([
+            'id' => $guest->id, 'name' => $guest->name, 'comment' => $guest->comment, 'named' => ! $guest->hasPlaceholderName(),
+        ]);
     }
 
     private function day(string $date): CarbonImmutable

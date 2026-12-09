@@ -18,6 +18,8 @@ class DeliveryRepository
 {
     /**
      * Экран «Доставка»: все незавершённые заказы и завершённые за сегодня.
+     * «Завершён» — по времени вручения или отмены: приём наличных у курьера
+     * тоже меняет запись, но вчерашний заказ от этого не становится сегодняшним.
      *
      * @return Collection<int, Delivery>
      */
@@ -25,7 +27,8 @@ class DeliveryRepository
     {
         return Delivery::query()
             ->where(fn ($q) => $q->whereIn('status', DeliveryStatus::activeValues())
-                ->orWhere('updated_at', '>=', $since))
+                ->orWhere('finished_at', '>=', $since)
+                ->orWhere('cancelled_at', '>=', $since))
             ->with(['order.items', 'order.activePayment', 'courier:id,name'])
             ->orderBy('created_at')
             ->get();

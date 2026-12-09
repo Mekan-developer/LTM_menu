@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { Head, useForm } from '@inertiajs/vue3';
+import FlashToast from '@/Components/FlashToast.vue';
 import LangSwitch from '@/Components/LangSwitch.vue';
 import { useI18n } from '@/i18n';
 
@@ -151,6 +152,7 @@ const submit = () =>
                 </button>
             </form>
         </main>
+        <FlashToast />
     </div>
 </template>
 

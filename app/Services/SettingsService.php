@@ -13,7 +13,10 @@ class SettingsService
     /** @var array<string, mixed>|null */
     private ?array $resolved = null;
 
-    public function __construct(private readonly SettingRepository $settings) {}
+    public function __construct(
+        private readonly SettingRepository $settings,
+        private readonly ActionLogger $logger,
+    ) {}
 
     /** @return array<string, mixed> */
     public function all(): array
@@ -38,15 +41,46 @@ class SettingsService
         return $this->all()[$key] ?? null;
     }
 
-    /** @param array<string, mixed> $values */
+    /**
+     * Сохраняет изменённые значения и пишет в журнал, что было и что стало:
+     * лимит скидки, подтверждение QR-заказов и выход с планшета влияют на деньги и безопасность.
+     *
+     * @param  array<string, mixed>  $values
+     */
     public function update(array $values): void
     {
-        foreach (array_intersect_key($values, config('restaurant.defaults')) as $key => $value) {
-            // Очищенное поле приходит как null — в базе храним пустую строку.
-            $this->settings->put($key, $value ?? '');
+        $defaults = config('restaurant.defaults');
+        $current = $this->all();
+        $changes = [];
+
+        foreach (array_intersect_key($values, $defaults) as $key => $value) {
+            $value = $this->cast($value, $defaults[$key]);
+            $old = $this->cast($current[$key] ?? null, $defaults[$key]);
+
+            if ($value === $old) {
+                continue;
+            }
+
+            $this->settings->put($key, $value);
+            $changes[$key] = [$old, $value];
+        }
+
+        if ($changes === []) {
+            return;
         }
 
         Cache::forget(self::CACHE_KEY);
         $this->resolved = null;
+        $this->logger->log(ActionLogger::SETTINGS_CHANGED, payload: ['changes' => $changes]);
+    }
+
+    /** Значение того же типа, что и умолчание: «10» из формы — число, очищенное поле — пустая строка. */
+    private function cast(mixed $value, mixed $default): mixed
+    {
+        return match (true) {
+            is_bool($default) => filter_var($value, FILTER_VALIDATE_BOOLEAN),
+            is_int($default) => (int) $value,
+            default => (string) ($value ?? ''),
+        };
     }
 }

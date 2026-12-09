@@ -6,7 +6,8 @@ import Btn from '@/Components/Btn.vue';
 import HallCanvas from '@/Components/Hall/HallCanvas.vue';
 import WaiterCallCard from '@/Components/WaiterCallCard.vue';
 import { useI18n } from '@/i18n';
-import { money, time } from '@/utils/format';
+import { date, money, time } from '@/utils/format';
+import { isStale } from '@/Components/Hall/hall';
 import { useRealtime } from '@/composables/useRealtime';
 import { useSound } from '@/composables/useSound';
 
@@ -64,9 +65,8 @@ function onHallTap(tb) {
     else if (tb.details && tb.order_id)
         router.visit(route('waiter.order', tb.order_id));
 }
-useRealtime('hall', 'hall.changed', () =>
-    router.reload({ only: ['board'], preserveScroll: true }),
-);
+// Событие зала приходит и после оплаты на кассе — оплаченный стол уходит из списка.
+useRealtime('hall', 'hall.changed', reload);
 
 useRealtime('waiters', 'waiter.alert', (payload) => {
     if (payload) {
@@ -138,18 +138,23 @@ const cards = computed(() =>
     }),
 );
 
-const confirm = (order, batch) =>
+// QR-партия: пока запрос идёт, кнопки неактивны — второе нажатие не уйдёт.
+const busyBatch = ref(null);
+const qrAction = (name, order, batch) =>
     router.post(
-        route('waiter.qr.confirm', [order.id, batch]),
+        route(name, [order.id, batch]),
         {},
-        { preserveScroll: true },
+        {
+            preserveScroll: true,
+            onStart: () => (busyBatch.value = `${order.id}:${batch}`),
+            onFinish: () => (busyBatch.value = null),
+        },
     );
-const reject = (order, batch) =>
-    router.post(
-        route('waiter.qr.reject', [order.id, batch]),
-        {},
-        { preserveScroll: true },
-    );
+const confirm = (order, batch) => qrAction('waiter.qr.confirm', order, batch);
+const reject = (order, batch) => qrAction('waiter.qr.reject', order, batch);
+// Стол, открытый в прошлые дни, — с датой: «16:01» без даты выглядит как сегодня.
+const openedAt = (o) =>
+    isStale(o.opened_at) ? date(o.opened_at) : time(o.opened_at);
 const openTable = (table) => router.post(route('waiter.open', table.id));
 
 // «Позвать официанта»: просьбы гостей — выше всего, в списке и на схеме.
@@ -267,12 +272,16 @@ const calls = computed(() =>
                         <Btn
                             variant="secondary"
                             size="xl"
+                            :disabled="busyBatch === `${o.id}:${b.batch}`"
                             @click="reject(o, b.batch)"
                             >{{ t('waiter.reject') }}</Btn
                         >
-                        <Btn size="xl" @click="confirm(o, b.batch)">{{
-                            t('waiter.to_kitchen')
-                        }}</Btn>
+                        <Btn
+                            size="xl"
+                            :loading="busyBatch === `${o.id}:${b.batch}`"
+                            @click="confirm(o, b.batch)"
+                            >{{ t('waiter.to_kitchen') }}</Btn
+                        >
                     </div>
                 </section>
             </template>
@@ -314,9 +323,15 @@ const calls = computed(() =>
                     <span class="font-mono text-sm num">{{
                         money(o.total)
                     }}</span>
-                    <span class="font-mono text-xs text-ink-3">{{
-                        time(o.opened_at)
-                    }}</span>
+                    <span
+                        class="font-mono text-xs"
+                        :class="
+                            isStale(o.opened_at)
+                                ? 'font-semibold text-ochre-ink'
+                                : 'text-ink-3'
+                        "
+                        >{{ openedAt(o) }}</span
+                    >
                 </span>
             </Link>
 

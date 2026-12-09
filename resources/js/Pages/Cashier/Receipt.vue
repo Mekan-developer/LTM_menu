@@ -12,11 +12,20 @@ const props = defineProps({
 });
 
 const { t, loc } = useI18n();
-const items = computed(() =>
-    props.order.items.filter((i) =>
-        ['sent', 'ready', 'served'].includes(i.status),
-    ),
-);
+// Одно блюдо, заказанное несколькими дозаказами, — одна строка на ленте.
+const items = computed(() => {
+    const rows = new Map();
+    for (const i of props.order.items) {
+        if (!['sent', 'ready', 'served'].includes(i.status)) continue;
+        const key = `${i.name_tm}|${i.name_ru}|${i.price}`;
+        const row = rows.get(key);
+        if (row) {
+            row.quantity += i.quantity;
+            row.total += i.total;
+        } else rows.set(key, { ...i });
+    }
+    return [...rows.values()];
+});
 const paid = computed(() => props.order.payment);
 const print = () => window.print();
 
@@ -39,7 +48,7 @@ onMounted(async () => {
 
 <template>
     <Head :title="t('cashier.print_receipt')" />
-    <div class="min-h-screen bg-white py-6 text-black">
+    <div class="receipt min-h-screen bg-white py-6 text-black">
         <div class="no-print mx-auto mb-4 flex w-[80mm] gap-2">
             <button
                 type="button"
@@ -134,3 +143,14 @@ onMounted(async () => {
         </div>
     </div>
 </template>
+
+<style>
+/* Лента 80 мм: без полей страницы. С полями 6 мм область печати (80 − 2×6 мм) уже чека, и край обрезается.
+   Размер бумаги задаёт драйвер термопринтера: Chrome не понимает `size: 80mm auto`. */
+.receipt {
+    page: receipt;
+}
+@page receipt {
+    margin: 0;
+}
+</style>

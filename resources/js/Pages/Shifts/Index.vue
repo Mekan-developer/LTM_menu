@@ -39,8 +39,8 @@ const today = new Date().toLocaleDateString('sv-SE', { timeZone: TZ });
 const days = computed(() =>
     Array.from({ length: 7 }, (_, i) => addDays(props.week, i)),
 );
-const dayLabel = (s) =>
-    parse(s).toLocaleDateString('ru-RU', { weekday: 'short' }).toLowerCase();
+// Сокращения дней из словаря: в браузерах нет туркменской локали, а язык интерфейса должен совпадать.
+const dayLabel = (s) => t('dash.weekdays')[(parse(s).getDay() + 6) % 7];
 const dm = (s) => s.slice(8, 10) + '.' + s.slice(5, 7);
 // ISO → значение для <input type="datetime-local"> по времени Ашхабада
 const toInput = (iso) =>
@@ -70,7 +70,12 @@ const cell = computed(() => {
     });
     return map;
 });
+// Приход есть, а ухода нет дольше рабочего дня — часы не посчитаны, пока отметку не исправят.
+const forgotten = (s) =>
+    s.kind === 'unplanned' ? s.forgotten : Boolean(s.attendance?.forgotten);
 function chipClass(s) {
+    if (forgotten(s))
+        return `border-danger bg-danger-soft text-danger${s.kind === 'unplanned' ? ' border-dashed' : ''}`;
     if (s.kind === 'unplanned') return 'border-dashed border-ink-3 bg-surface';
     if (s.missed) return 'border-danger bg-danger-soft text-danger';
     if (s.late || s.early) return 'border-ochre bg-ochre-soft text-ochre-ink';
@@ -216,12 +221,17 @@ watch(
         tsTo.value = v?.to ?? '';
     },
 );
-const showTimesheet = () =>
+const showTimesheet = () => {
+    // Перепутали «с» и «по» — меняем местами, а не показываем пустой табель.
+    if (tsFrom.value && tsTo.value && tsTo.value < tsFrom.value) {
+        [tsFrom.value, tsTo.value] = [tsTo.value, tsFrom.value];
+    }
     router.get(
         route('shifts.index'),
         { week: props.week, from: tsFrom.value, to: tsTo.value },
         { preserveState: true, preserveScroll: true, only: ['timesheet'] },
     );
+};
 </script>
 
 <template>
@@ -382,15 +392,31 @@ const showTimesheet = () =>
                                             >
                                             <span
                                                 v-if="s.kind === 'unplanned'"
-                                                class="text-[10px] text-ink-3"
+                                                class="text-[10px]"
+                                                :class="
+                                                    s.forgotten
+                                                        ? ''
+                                                        : 'text-ink-3'
+                                                "
                                                 >{{
-                                                    t('shifts.unplanned')
+                                                    s.forgotten
+                                                        ? t(
+                                                              'shifts.no_clock_out',
+                                                          )
+                                                        : t('shifts.unplanned')
                                                 }}</span
                                             >
                                             <span
                                                 v-else-if="s.missed"
                                                 class="text-[10px]"
                                                 >{{ t('shifts.missed') }}</span
+                                            >
+                                            <span
+                                                v-else-if="forgotten(s)"
+                                                class="text-[10px]"
+                                                >{{
+                                                    t('shifts.no_clock_out')
+                                                }}</span
                                             >
                                             <span
                                                 v-else-if="s.late || s.early"
@@ -472,7 +498,7 @@ const showTimesheet = () =>
                     <span class="flex items-center gap-1.5"
                         ><span
                             class="size-3 rounded-xs border border-danger bg-danger-soft"
-                        />{{ t('shifts.missed') }}</span
+                        />{{ t('shifts.legend_problem') }}</span
                     >
                 </div>
             </template>
@@ -539,6 +565,9 @@ const showTimesheet = () =>
                                 <th class="px-4 py-2.5 text-right">
                                     {{ t('shifts.missed') }}
                                 </th>
+                                <th class="px-4 py-2.5 text-right">
+                                    {{ t('shifts.forgotten_col') }}
+                                </th>
                             </tr>
                         </thead>
                         <tbody>
@@ -587,10 +616,25 @@ const showTimesheet = () =>
                                 >
                                     {{ r.missed }}
                                 </td>
+                                <td
+                                    class="px-4 text-right font-mono"
+                                    :class="
+                                        r.forgotten
+                                            ? 'font-semibold text-danger'
+                                            : 'text-ink-3'
+                                    "
+                                    :title="
+                                        r.forgotten
+                                            ? t('shifts.forgotten_hint')
+                                            : undefined
+                                    "
+                                >
+                                    {{ r.forgotten }}
+                                </td>
                             </tr>
                             <tr v-if="!(timesheet?.rows ?? []).length">
                                 <td
-                                    colspan="7"
+                                    colspan="8"
                                     class="px-4 py-12 text-center text-ink-3"
                                 >
                                     {{ t('shifts.no_data') }}

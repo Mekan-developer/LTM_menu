@@ -1,7 +1,7 @@
 <script setup>
 // Вручение заказа (ТЗ 2.6): как гость заплатил на самом деле — наличные, карта
 // (терминал курьера) или часть наличными, часть картой. Плюс чаевые курьеру.
-import { computed, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useForm } from '@inertiajs/vue3';
 import Modal from '@/Components/Modal.vue';
 import Btn from '@/Components/Btn.vue';
@@ -25,7 +25,11 @@ const form = useForm({
     tip_method: 'cash',
 });
 
-// Предварительный способ — тот, что гость выбрал при заказе.
+// Сколько гость дал наличными — только для подсчёта сдачи, на сервер не уходит.
+const received = ref('');
+
+// Предварительный способ — тот, что гость выбрал при заказе;
+// «сдача с …» из заказа сразу подставляется в «Получено».
 watch(
     () => props.delivery,
     (d) => {
@@ -33,7 +37,13 @@ watch(
         form.reset();
         form.clearErrors();
         form.method = d.planned_method;
+        received.value = d.change_from
+            ? money(d.change_from).replace(/\s/g, '')
+            : '';
     },
+);
+const change = computed(() =>
+    Math.max(0, toMinor(received.value) - (props.delivery?.total ?? 0)),
 );
 
 const methods = ['cash', 'card', 'mixed'];
@@ -108,6 +118,21 @@ function submit() {
                 <span v-if="form.errors.method" class="text-xs text-danger">{{
                     form.errors.method
                 }}</span>
+            </div>
+
+            <div v-if="form.method === 'cash'" class="grid grid-cols-2 gap-3">
+                <Field :label="t('cashier.received')" for="dc-got"
+                    ><MoneyInput id="dc-got" v-model="received" size="lg"
+                /></Field>
+                <div class="flex flex-col gap-1.5">
+                    <span class="text-[13px] font-medium">{{
+                        t('cashier.change')
+                    }}</span>
+                    <span
+                        class="flex h-11 items-center font-mono text-2xl font-semibold num"
+                        >{{ money(change) }}</span
+                    >
+                </div>
             </div>
 
             <div v-if="form.method === 'mixed'" class="grid grid-cols-2 gap-3">

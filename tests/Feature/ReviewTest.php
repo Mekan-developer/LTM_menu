@@ -84,3 +84,51 @@ it('если отзывы выключены в настройках, ссылк
 
     expect(Review::count())->toBe(0);
 });
+
+it('показывает отзыв на доставку и на удалённый заказ с номером и суммой', function () {
+    $order = paidOrderWithReview();
+    $review = Review::sole();
+    $this->post(route('guest.review.store', $review->token), ['rating' => 4, 'comment' => 'Вкусно']);
+    $order->update(['channel' => 'delivery', 'dining_table_id' => null]);
+    $order->delete();
+
+    $this->actingAs(staff(SystemRole::HallAdmin))->get(route('reviews.index'))
+        ->assertInertia(fn ($page) => $page
+            ->where('canOrders', true)
+            ->where('reviews.data.0.channel', 'delivery')
+            ->where('reviews.data.0.table', null)
+            ->where('reviews.data.0.order_id', $order->id)
+            ->where('reviews.data.0.total', 10000));
+});
+
+it('низкие оценки на других страницах списка остаются новыми, пока их не открыли', function () {
+    $table = DiningTable::factory()->create();
+
+    foreach (range(1, 31) as $minutesAgo) {
+        $order = Order::create([
+            'public_token' => Str::random(32),
+            'dining_table_id' => $table->id,
+            'source' => OrderSource::Waiter->value,
+            'status' => OrderStatus::Paid->value,
+            'opened_at' => now(),
+            'subtotal' => 5000,
+            'total' => 5000,
+        ]);
+        Review::create([
+            'order_id' => $order->id,
+            'token' => Str::random(32),
+            'rating' => 1,
+            'submitted_at' => now()->subMinutes($minutesAgo),
+        ]);
+    }
+
+    $admin = staff(SystemRole::HallAdmin);
+    $this->actingAs($admin)->get(route('reviews.index'))
+        ->assertInertia(fn ($page) => $page->has('reviews.data', 30)->where('reviews.last_page', 2));
+
+    // На экране 30 из 31: последняя, самая старая, ещё не показана.
+    $this->get(route('waiter.index'))->assertInertia(fn ($page) => $page->where('reviews_unseen', 1));
+
+    $this->get(route('reviews.index', ['page' => 2]))->assertOk();
+    $this->get(route('waiter.index'))->assertInertia(fn ($page) => $page->where('reviews_unseen', 0));
+});

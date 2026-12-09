@@ -39,6 +39,7 @@ function dishWithPhotos(int $count): Dish
     foreach (range(0, $count - 1) as $sort) {
         $photo = DishPhoto::factory()->for($dish)->create(['sort' => $sort]);
         Storage::disk('public')->put($photo->path, 'webp');
+        Storage::disk('public')->put($photo->thumb_path, 'webp');
     }
 
     return $dish;
@@ -53,9 +54,44 @@ it('сохраняет новое блюдо с десятью фото и ко�
     $photos = Dish::query()->sole()->photos;
 
     expect($photos->pluck('sort')->all())->toBe(range(0, 9))
-        ->and($photos->every(fn (DishPhoto $p) => str_ends_with($p->path, '.webp')))->toBeTrue()
-        ->and(Storage::disk('public')->allFiles('dishes'))->toHaveCount(10)
+        ->and($photos->every(fn (DishPhoto $p) => str_ends_with($p->path, '.webp') && str_ends_with($p->thumb_path, '-thumb.webp')))->toBeTrue()
+        ->and(Storage::disk('public')->allFiles('dishes'))->toHaveCount(20)
         ->and(Storage::disk('local')->allFiles('dishes/tmp'))->toBe([]);
+});
+
+/** @return array{0:int, 1:int, mime:string} ширина, высота и тип сохранённого файла */
+function storedImage(?string $path): array
+{
+    return getimagesizefromstring((string) Storage::disk('public')->get((string) $path));
+}
+
+it('делает большое фото до 1200 px и квадратное превью 400×400', function (int $width, int $height, array $large) {
+    $category = Category::factory()->create();
+
+    $this->post(route('menu.dishes.store'), photoForm($category, [
+        'photos' => [UploadedFile::fake()->image('dish.jpg', $width, $height)],
+    ]))->assertSessionHasNoErrors();
+
+    $photo = DishPhoto::query()->sole();
+
+    expect(storedImage($photo->path))->toMatchArray([0 => $large[0], 1 => $large[1], 'mime' => 'image/webp'])
+        ->and(storedImage($photo->thumb_path))->toMatchArray([0 => 400, 1 => 400, 'mime' => 'image/webp']);
+})->with([
+    'широкое' => [3000, 2000, [1200, 800]],
+    'высокое' => [800, 1600, [600, 1200]],
+]);
+
+it('не растягивает маленький снимок', function () {
+    $category = Category::factory()->create();
+
+    $this->post(route('menu.dishes.store'), photoForm($category, [
+        'photos' => [UploadedFile::fake()->image('small.png', 300, 200)],
+    ]))->assertSessionHasNoErrors();
+
+    $photo = DishPhoto::query()->sole();
+
+    expect(storedImage($photo->path))->toMatchArray([0 => 300, 1 => 200])
+        ->and(storedImage($photo->thumb_path))->toMatchArray([0 => 200, 1 => 200]);
 });
 
 it('не принимает больше десяти фото при создании', function () {
@@ -141,7 +177,7 @@ it('удаляет файлы вместе с блюдом или категор
 ]);
 
 it('убирает пустую запись, когда конвертация не удалась', function () {
-    $photo = DishPhoto::factory()->create(['path' => null]);
+    $photo = DishPhoto::factory()->create(['path' => null, 'thumb_path' => null]);
     Storage::disk('local')->put('dishes/tmp/broken.jpg', 'not an image');
 
     (new ConvertDishPhotoToWebp($photo->id, 'dishes/tmp/broken.jpg'))->failed(null);
@@ -161,14 +197,44 @@ it('не сохраняет файл фото, удалённого до кон�
 
 it('показывает приложению только готовые фото полными ссылками, главное — первым', function () {
     $dish = dishWithPhotos(2);
-    DishPhoto::factory()->for($dish)->create(['path' => null, 'sort' => 0]);
+    DishPhoto::factory()->for($dish)->create(['path' => null, 'thumb_path' => null, 'sort' => 0]);
     [$first, $second] = $dish->photos()->whereNotNull('path')->get();
 
     $this->getJson(route('api.menu'))->assertOk()
         ->assertJsonPath('menu.0.dishes.0.photos', [asset($first->url()), asset($second->url())])
-        ->assertJsonPath('menu.0.dishes.0.photo_url', asset($first->url()));
+        ->assertJsonPath('menu.0.dishes.0.photo_url', asset($first->url()))
+        ->assertJsonPath('menu.0.dishes.0.photo_thumbs', [asset($first->thumbUrl()), asset($second->thumbUrl())])
+        ->assertJsonPath('menu.0.dishes.0.photo_thumb_url', asset($first->thumbUrl()));
 
-    expect(asset($first->url()))->toStartWith('http');
+    expect(asset($first->url()))->toStartWith('http')
+        ->and($first->thumbUrl())->toEndWith('-thumb.webp');
+});
+
+it('вместо превью старого фото отдаёт большое', function () {
+    $photo = DishPhoto::factory()->withoutThumb()->create();
+
+    $this->getJson(route('api.menu'))->assertOk()
+        ->assertJsonPath('menu.0.dishes.0.photo_thumb_url', asset($photo->url()));
+});
+
+it('делает превью для старых фото командой', function () {
+    $legacy = DishPhoto::factory()->withoutThumb()->create();
+    Storage::disk('public')->put($legacy->path, UploadedFile::fake()->image('old.jpg', 900, 600)->getContent());
+    $done = DishPhoto::factory()->create();
+
+    $this->artisan('crm:dish-thumbs')->assertSuccessful();
+
+    expect($legacy->refresh()->thumb_path)->toEndWith('-thumb.webp')
+        ->and(storedImage($legacy->thumb_path))->toMatchArray([0 => 400, 1 => 400, 'mime' => 'image/webp'])
+        ->and($done->refresh()->thumb_path)->toBe($done->getOriginal('thumb_path'));
+});
+
+it('пропускает старое фото, файла которого нет', function () {
+    $missing = DishPhoto::factory()->withoutThumb()->create();
+
+    $this->artisan('crm:dish-thumbs')->assertSuccessful();
+
+    expect($missing->refresh()->thumb_path)->toBeNull();
 });
 
 it('отдаёт приложению блюдо без фото с пустым списком', function () {

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { Link, router } from '@inertiajs/vue3';
 import AdminLayout from '@/Layouts/AdminLayout.vue';
 import Icon from '@/Components/Icon.vue';
@@ -28,6 +28,14 @@ const { t, loc } = useI18n();
 // --- Период ---------------------------------------------------------------
 const from = ref(props.period.from);
 const to = ref(props.period.to);
+// Сервер мог поменять даты местами или урезать период до года — показываем то, что посчитано.
+watch(
+    () => props.period,
+    (p) => {
+        from.value = p.from;
+        to.value = p.to;
+    },
+);
 const iso = (d) =>
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const presets = computed(() => {
@@ -56,7 +64,11 @@ const activePreset = computed(
 function apply(f = from.value, tt = to.value) {
     router.get(
         route('reports.index'),
-        { from: f, to: tt },
+        {
+            from: f,
+            to: tt,
+            tab: tab.value === 'revenue' ? undefined : tab.value,
+        },
         { preserveState: true, preserveScroll: true },
     );
 }
@@ -68,7 +80,19 @@ function pick(p) {
 
 // --- Вкладки ----------------------------------------------------------------
 const tabs = ['revenue', 'guests', 'load', 'dishes', 'staff'];
-const tab = ref('revenue');
+// Вкладка — в адресе: после обновления страницы или по пересланной ссылке открывается та же.
+const urlTab = new URLSearchParams(window.location.search).get('tab');
+const tab = ref(tabs.includes(urlTab) ? urlTab : 'revenue');
+watch(tab, (value) => {
+    const url = new URL(window.location.href);
+    if (value === 'revenue') url.searchParams.delete('tab');
+    else url.searchParams.set('tab', value);
+    router.replace({
+        url: url.pathname + url.search,
+        preserveState: true,
+        preserveScroll: true,
+    });
+});
 const exportUrl = computed(() =>
     route('reports.export', {
         report: tab.value,
@@ -111,6 +135,16 @@ const pct = (d) =>
 
 // --- Данные графиков ---------------------------------------------------------
 const days = computed(() => props.revenue.days);
+// В таблице по дням пустые дни скрыты: за месяц это десятки строк нулей. Итог — за весь период.
+const showEmptyDays = ref(false);
+const emptyDays = computed(
+    () => days.value.filter((d) => !d.bills && !d.tips).length,
+);
+const tableDays = computed(() =>
+    [...days.value]
+        .reverse()
+        .filter((d) => showEmptyDays.value || d.bills || d.tips),
+);
 const revenuePoints = computed(() =>
     days.value.map((d) => ({
         date: d.date,
@@ -190,6 +224,8 @@ const countFmt = (v) => String(v);
 const countAxis = (v) => (Number.isInteger(v) ? String(v) : '');
 
 const qtyFmt = (v) => `${v} ${t('reports.pcs')}`;
+const pctFmt = (v) => (v === null ? '—' : `${String(v).replace('.', ',')} %`);
+const profitTotals = computed(() => props.dishes.profit_totals);
 const rating = (v) => (v === null ? '—' : String(v).replace('.', ','));
 </script>
 
@@ -369,6 +405,17 @@ const rating = (v) => (v === null ? '—' : String(v).replace('.', ','));
                 </section>
 
                 <!-- Таблица — те же числа, что на графиках -->
+                <label
+                    v-if="emptyDays"
+                    class="flex items-center gap-2 self-start text-sm text-ink-2"
+                >
+                    <input
+                        v-model="showEmptyDays"
+                        type="checkbox"
+                        class="size-4 accent-[var(--color-brand)]"
+                    />
+                    {{ t('reports.show_empty_days', { n: emptyDays }) }}
+                </label>
                 <div
                     class="overflow-x-auto rounded-lg border border-line bg-surface"
                 >
@@ -402,7 +449,7 @@ const rating = (v) => (v === null ? '—' : String(v).replace('.', ','));
                         </thead>
                         <tbody class="font-mono">
                             <tr
-                                v-for="d in [...days].reverse()"
+                                v-for="d in tableDays"
                                 :key="d.date"
                                 class="h-10 border-t border-line"
                             >
@@ -429,6 +476,31 @@ const rating = (v) => (v === null ? '—' : String(v).replace('.', ','));
                                 </td>
                             </tr>
                         </tbody>
+                        <tfoot class="font-mono font-semibold">
+                            <tr class="h-10 border-t-2 border-line">
+                                <td class="px-4 font-sans">
+                                    {{ t('reports.total') }}
+                                </td>
+                                <td class="px-4 text-right num">
+                                    {{ money(tot.revenue) }}
+                                </td>
+                                <td class="px-4 text-right num">
+                                    {{ tot.bills }}
+                                </td>
+                                <td class="px-4 text-right num">
+                                    {{ money(tot.avg_check) }}
+                                </td>
+                                <td class="px-4 text-right num">
+                                    {{ money(tot.cash) }}
+                                </td>
+                                <td class="px-4 text-right num">
+                                    {{ money(tot.card) }}
+                                </td>
+                                <td class="px-4 text-right num">
+                                    {{ money(tot.tips) }}
+                                </td>
+                            </tr>
+                        </tfoot>
                     </table>
                 </div>
             </template>
@@ -578,7 +650,10 @@ const rating = (v) => (v === null ? '—' : String(v).replace('.', ','));
                         {{ t('reports.load_title') }}
                     </h2>
                     <span class="text-xs text-ink-3">{{
-                        t('reports.load_hint', { n: load.tables })
+                        t('reports.load_hint', {
+                            n: load.tables,
+                            h: load.max_stay_hours,
+                        })
                     }}</span>
                 </div>
                 <Heatmap
@@ -628,6 +703,140 @@ const rating = (v) => (v === null ? '—' : String(v).replace('.', ','));
                     >
                         {{ t('reports.no_data') }}
                     </p>
+                </section>
+                <!-- Прибыль: себестоимость по калькуляции × количество -->
+                <section
+                    class="overflow-x-auto rounded-lg border border-line bg-surface xl:col-span-2"
+                >
+                    <div
+                        class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-line px-4 py-3"
+                    >
+                        <h2 class="text-base font-semibold">
+                            {{ t('reports.profit_title') }}
+                        </h2>
+                        <span
+                            v-if="profitTotals.without_recipe"
+                            class="text-xs text-ochre-ink"
+                            >{{
+                                t('reports.without_recipe', {
+                                    n: profitTotals.without_recipe,
+                                })
+                            }}
+                            <Link
+                                :href="route('costing.index')"
+                                class="underline"
+                                >{{ t('reports.add_recipe') }}</Link
+                            ></span
+                        >
+                    </div>
+                    <table class="w-full min-w-[760px] text-sm">
+                        <thead
+                            class="bg-surface-2 text-left text-xs font-medium text-ink-2"
+                        >
+                            <tr>
+                                <th class="px-4 py-2.5">
+                                    {{ t('reports.dish') }}
+                                </th>
+                                <th class="px-4 py-2.5 text-right">
+                                    {{ t('reports.sold') }}
+                                </th>
+                                <th class="px-4 py-2.5 text-right">
+                                    {{ t('reports.amount') }}
+                                </th>
+                                <th class="px-4 py-2.5 text-right">
+                                    {{ t('reports.cost') }}
+                                </th>
+                                <th class="px-4 py-2.5 text-right">
+                                    {{ t('reports.profit') }}
+                                </th>
+                                <th class="px-4 py-2.5 text-right">
+                                    {{ t('reports.cost_share') }}
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr
+                                v-for="d in dishes.profit"
+                                :key="`${d.dish_id}${d.name_tm}`"
+                                class="h-10 border-t border-line"
+                            >
+                                <td class="px-4">
+                                    <span class="flex items-center gap-2"
+                                        >{{ loc(d, 'name') }}
+                                        <Badge
+                                            v-if="d.cost === null"
+                                            tone="ochre"
+                                            >{{ t('reports.no_recipe') }}</Badge
+                                        ></span
+                                    >
+                                </td>
+                                <td class="px-4 text-right font-mono num">
+                                    {{ d.qty }}
+                                </td>
+                                <td class="px-4 text-right font-mono num">
+                                    {{ money(d.amount) }}
+                                </td>
+                                <td
+                                    class="px-4 text-right font-mono text-ink-2 num"
+                                >
+                                    {{ d.cost === null ? '—' : money(d.cost) }}
+                                </td>
+                                <td
+                                    class="px-4 text-right font-mono font-semibold num"
+                                    :class="d.profit < 0 ? 'text-danger' : ''"
+                                >
+                                    {{
+                                        d.profit === null
+                                            ? '—'
+                                            : money(d.profit)
+                                    }}
+                                </td>
+                                <td
+                                    class="px-4 text-right font-mono text-ink-2 num"
+                                >
+                                    {{ pctFmt(d.share) }}
+                                </td>
+                            </tr>
+                            <tr v-if="!dishes.profit.length">
+                                <td
+                                    colspan="6"
+                                    class="px-4 py-8 text-center text-ink-3"
+                                >
+                                    {{ t('reports.no_data') }}
+                                </td>
+                            </tr>
+                        </tbody>
+                        <tfoot
+                            v-if="profitTotals.cost > 0"
+                            class="font-mono font-semibold"
+                        >
+                            <tr class="h-10 border-t-2 border-line">
+                                <td class="px-4 font-sans">
+                                    {{ t('reports.total') }}
+                                </td>
+                                <td />
+                                <td class="px-4 text-right num">
+                                    {{ money(profitTotals.amount) }}
+                                </td>
+                                <td class="px-4 text-right num">
+                                    {{ money(profitTotals.cost) }}
+                                </td>
+                                <td
+                                    class="px-4 text-right num"
+                                    :class="
+                                        profitTotals.profit < 0
+                                            ? 'text-danger'
+                                            : ''
+                                    "
+                                >
+                                    {{ money(profitTotals.profit) }}
+                                </td>
+                                <td class="px-4 text-right num">
+                                    {{ pctFmt(profitTotals.share) }}
+                                </td>
+                            </tr>
+                        </tfoot>
+                    </table>
                 </section>
                 <p class="text-xs text-ink-3 xl:col-span-2">
                     {{ t('reports.cost_note') }}

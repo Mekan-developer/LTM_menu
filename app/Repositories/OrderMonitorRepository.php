@@ -13,6 +13,7 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection as BaseCollection;
 use Illuminate\Support\Facades\DB;
 
@@ -102,6 +103,29 @@ class OrderMonitorRepository
             'paid' => $n(OrderStatus::Paid->value),
             'cancelled' => $n(OrderStatus::Cancelled->value, OrderStatus::Refunded->value),
             'revenue' => (int) ($rows->get(OrderStatus::Paid->value)->sum ?? 0),
+        ];
+    }
+
+    /**
+     * Заказы, которые всё ещё в работе, но открыты до начала периода: забытые столы и доставки
+     * иначе не видны на экране «за сегодня».
+     *
+     * @return array{count: int, since: ?string}
+     */
+    public function activeBefore(CarbonInterface $from): array
+    {
+        $row = Order::query()
+            ->whereIn('status', OrderStatus::activeValues())
+            ->where('opened_at', '<', $from)
+            ->toBase()
+            ->selectRaw('count(*) as n, min(opened_at) as since')
+            ->first();
+
+        $count = (int) ($row->n ?? 0);
+
+        return [
+            'count' => $count,
+            'since' => $count > 0 ? Carbon::parse($row->since)->toDateString() : null,
         ];
     }
 

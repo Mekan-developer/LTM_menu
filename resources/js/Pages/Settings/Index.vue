@@ -2,6 +2,7 @@
 import { ref } from 'vue';
 import { useForm, usePoll } from '@inertiajs/vue3';
 import { useFirstError } from '@/composables/useFirstError';
+import { useUnsavedGuard } from '@/composables/useUnsavedGuard';
 import AdminLayout from '@/Layouts/AdminLayout.vue';
 import Btn from '@/Components/Btn.vue';
 import Field from '@/Components/Field.vue';
@@ -34,6 +35,11 @@ const form = useForm({
 });
 const formElement = ref(null);
 const showFirstError = useFirstError(formElement);
+// Страница длинная: изменённое и не сохранённое не теряется молча при переходе.
+useUnsavedGuard(
+    () => form.isDirty,
+    () => t('settings.unsaved'),
+);
 const submit = () =>
     form.put(route('settings.update'), {
         preserveScroll: true,
@@ -439,10 +445,22 @@ const submit = () =>
                 </p>
             </section>
 
-            <div class="flex justify-end">
-                <Btn type="submit" size="lg" :loading="form.processing">{{
-                    t('common.save')
-                }}</Btn>
+            <div
+                class="sticky bottom-0 z-10 -mx-1 flex items-center justify-end gap-4 border-t border-line bg-paper/95 px-1 py-3 backdrop-blur"
+            >
+                <span
+                    v-if="form.isDirty"
+                    class="text-sm text-ink-2"
+                    aria-live="polite"
+                    >{{ t('settings.dirty') }}</span
+                >
+                <Btn
+                    type="submit"
+                    size="lg"
+                    :loading="form.processing"
+                    :disabled="!form.isDirty"
+                    >{{ t('common.save') }}</Btn
+                >
             </div>
         </form>
     </AdminLayout>

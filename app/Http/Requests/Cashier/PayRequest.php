@@ -25,10 +25,12 @@ class PayRequest extends FormRequest
             'tip_method' => ['nullable', 'required_with:tip_amount', Rule::in(['cash', 'card'])],
             'guest_phone' => ['nullable', 'string', 'max:32'],
             'guest_name' => ['nullable', 'string', 'max:120'],
+            // Сумма счёта, которую видел кассир, — сервер сверяет её с текущей.
+            'expected_total' => ['nullable', 'integer', 'min:0'],
         ];
     }
 
-    /** @return array{method: string, discount_percent: int|null, cash_amount: string|null, bonus_amount: string|null, tip_amount: string|null, tip_method: string|null, guest_phone: string|null, guest_name: string|null} */
+    /** @return array{method: string, discount_percent: int|null, cash_amount: string|null, bonus_amount: string|null, tip_amount: string|null, tip_method: string|null, guest_phone: string|null, guest_name: string|null, expected_total: int|null} */
     public function payData(): array
     {
         return [
@@ -40,6 +42,7 @@ class PayRequest extends FormRequest
             'tip_method' => $this->filled('tip_method') ? $this->string('tip_method')->value() : null,
             'guest_phone' => $this->filled('guest_phone') ? $this->string('guest_phone')->value() : null,
             'guest_name' => $this->filled('guest_name') ? $this->string('guest_name')->value() : null,
+            'expected_total' => $this->filled('expected_total') ? $this->integer('expected_total') : null,
         ];
     }
 }

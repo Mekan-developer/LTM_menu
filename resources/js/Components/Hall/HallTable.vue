@@ -4,7 +4,7 @@
 import { computed } from 'vue';
 import { useI18n } from '@/i18n';
 import { time } from '@/utils/format';
-import { box, sinceLabel } from './hall';
+import { STALE_HOURS, box, isStale, sinceLabel } from './hall';
 
 const props = defineProps({
     table: { type: Object, required: true },
@@ -19,6 +19,10 @@ const b = computed(() => box(props.table));
 // «Забронирован» — стол пока свободен: его можно выбрать для переноса и открыть.
 const free = computed(() => ['free', 'reserved'].includes(props.table.status));
 const pickable = computed(() => props.picking && free.value);
+// Заказ открыт дольше 12 часов — скорее всего, его забыли закрыть, а стол на деле свободен.
+const stale = computed(
+    () => !free.value && isStale(props.table.opened_at, props.now),
+);
 
 const cls = computed(() => {
     const s = props.table.status;
@@ -47,7 +51,10 @@ const line = computed(() => {
         return `${time(tb.booking.starts_at)} · ${tb.booking.guests_count}`;
     if (!tb.details) return t('hall.busy');
     if (tb.status === 'bill') return t('hall.bill');
-    return [sinceLabel(tb.opened_at, props.now), tb.waiter?.initials]
+    return [
+        sinceLabel(tb.opened_at, props.now, t('hall.days_short')),
+        tb.waiter?.initials,
+    ]
         .filter(Boolean)
         .join(' · ');
 });
@@ -56,7 +63,8 @@ const label = computed(
     () =>
         `${t('tables.table')} ${props.table.number}: ${t(`hall.status_${props.table.status}`)}` +
         (props.table.qr_pending ? `, ${t('hall.qr')}` : '') +
-        (props.table.ready ? `, ${t('hall.ready')}` : ''),
+        (props.table.ready ? `, ${t('hall.ready')}` : '') +
+        (stale.value ? `, ${t('hall.stale_mark', { h: STALE_HOURS })}` : ''),
 );
 </script>
 
@@ -92,5 +100,12 @@ const label = computed(
             class="absolute -top-1 -right-1 size-3 rounded-full border-2 border-paper bg-ok"
             aria-hidden="true"
         />
+        <span
+            v-if="stale"
+            class="absolute -bottom-2 -left-2 flex size-5 items-center justify-center rounded-full border-2 border-paper bg-ochre font-mono text-[11px] font-bold text-ink"
+            :title="t('hall.stale_mark', { h: STALE_HOURS })"
+            aria-hidden="true"
+            >!</span
+        >
     </button>
 </template>

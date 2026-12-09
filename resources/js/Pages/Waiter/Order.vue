@@ -23,6 +23,11 @@ const props = defineProps({
 
 const { t, loc } = useI18n();
 
+// Счёт оплатили или заказ отменили, пока он открыт на телефоне.
+const isOpen = computed(() =>
+    ['open', 'bill_requested'].includes(props.order.status),
+);
+
 // Новые позиции копятся на телефоне и уходят одним нажатием «На кухню».
 const storageKey = `picks:${props.order.id}`;
 const picks = ref(load());
@@ -43,6 +48,20 @@ watch(
         }
     },
     { deep: true },
+);
+// Закрытый заказ: набранное на телефоне уже не отправить — не храним.
+watch(
+    isOpen,
+    (open) => {
+        if (open) return;
+        picks.value = {};
+        try {
+            localStorage.removeItem(storageKey);
+        } catch {
+            /* */
+        }
+    },
+    { immediate: true },
 );
 
 const activeCat = ref(props.menu[0]?.id ?? null);
@@ -111,7 +130,12 @@ function sendToKitchen() {
         { items },
         {
             preserveScroll: true,
-            onSuccess: send,
+            // Позиции уже на сервере (черновики): если «На кухню» сорвётся,
+            // повторное нажатие не должно добавить их второй раз.
+            onSuccess: () => {
+                picks.value = {};
+                send();
+            },
             onError: () => {
                 sending.value = false;
             },
@@ -147,7 +171,25 @@ const served = (batch) =>
         {},
         { preserveScroll: true },
     );
-const requestBill = () => router.post(route('waiter.bill', props.order.id));
+// Неотправленное касса не примет — предупреждаем до запроса счёта.
+const unsentCount = computed(
+    () =>
+        pickCount.value +
+        groups.value.draft.length +
+        groups.value.pending.length,
+);
+const billWarn = ref(false);
+function requestBill() {
+    if (unsentCount.value) {
+        billWarn.value = true;
+        return;
+    }
+    router.post(route('waiter.bill', props.order.id));
+}
+function sendFromWarn() {
+    billWarn.value = false;
+    sendToKitchen();
+}
 
 // Удаление после кухни — с причиной.
 const removing = ref(null);
@@ -173,6 +215,10 @@ const confirmRemove = () =>
 
 const more = ref(false);
 const transferTo = ref(null);
+// Передать можно только другому официанту.
+const transferTargets = computed(() =>
+    props.waiters.filter((w) => w.id !== props.order.waiter_id),
+);
 const transfer = () =>
     router.post(route('waiter.transfer', props.order.id), {
         waiter_id: transferTo.value,
@@ -205,6 +251,10 @@ useRealtime('waiters', 'waiter.alert', (payload) => {
     if (!payload || payload.order_id === props.order.id)
         router.reload({ only: ['order'], preserveScroll: true });
 });
+// Оплата на кассе приходит событием зала, а не официанта.
+useRealtime('hall', 'hall.changed', () =>
+    router.reload({ only: ['order'], preserveScroll: true }),
+);
 </script>
 
 <template>
@@ -236,6 +286,23 @@ useRealtime('waiters', 'waiter.alert', (payload) => {
         </template>
 
         <div class="flex flex-col gap-3">
+            <div
+                v-if="!isOpen"
+                role="status"
+                class="flex flex-col gap-2 rounded-lg border border-line bg-surface-2 p-3 text-sm"
+            >
+                <span class="font-semibold">{{
+                    t('waiter.closed', {
+                        s: t(`orders.status_${order.status}`),
+                    })
+                }}</span>
+                <Link
+                    :href="route('waiter.index')"
+                    class="self-start font-semibold underline"
+                    >{{ t('waiter.my_tables') }}</Link
+                >
+            </div>
+
             <WaiterCallCard
                 v-for="c in order.calls"
                 :key="c.id"
@@ -324,9 +391,14 @@ useRealtime('waiters', 'waiter.alert', (payload) => {
                     class="flex flex-col gap-1.5"
                 >
                     <div class="flex items-center gap-2">
-                        <span class="flex-1 text-sm font-semibold">{{
-                            loc(p.dish, 'name')
-                        }}</span>
+                        <span class="flex flex-1 flex-col text-sm font-semibold"
+                            >{{ loc(p.dish, 'name')
+                            }}<span
+                                v-if="p.dish.stopped"
+                                class="text-xs font-medium text-danger"
+                                >{{ t('waiter.stopped_pick') }}</span
+                            ></span
+                        >
                         <button
                             type="button"
                             class="flex size-11 items-center justify-center rounded-md border border-line"
@@ -357,75 +429,78 @@ useRealtime('waiters', 'waiter.alert', (payload) => {
             </section>
 
             <!-- Меню -->
-            <div
-                role="tablist"
-                :aria-label="t('nav.menu')"
-                class="-mx-3 flex gap-1.5 overflow-x-auto px-3 pb-1"
-            >
-                <button
-                    v-for="c in menu"
-                    :key="c.id"
-                    type="button"
-                    role="tab"
-                    :aria-selected="activeCat === c.id"
-                    class="h-11 shrink-0 rounded-md border px-3.5 text-sm font-medium"
-                    :class="
-                        activeCat === c.id
-                            ? 'border-ink bg-ink text-paper'
-                            : 'border-line'
-                    "
-                    @click="activeCat = c.id"
+            <template v-if="isOpen">
+                <div
+                    role="tablist"
+                    :aria-label="t('nav.menu')"
+                    class="-mx-3 flex gap-1.5 overflow-x-auto px-3 pb-1"
                 >
-                    {{ loc(c, 'name') }}
-                </button>
-            </div>
-            <div class="grid grid-cols-2 gap-2">
-                <button
-                    v-for="d in dishes"
-                    :key="d.id"
-                    type="button"
-                    class="relative flex min-h-[76px] flex-col justify-between gap-1.5 rounded-lg border p-3 text-left active:translate-y-px"
-                    :class="[
-                        picks[d.id]
-                            ? 'border-2 border-brand bg-brand-soft'
-                            : 'border-line bg-surface',
-                        d.stopped ? 'cursor-not-allowed opacity-50' : '',
-                    ]"
-                    :disabled="d.stopped"
-                    :aria-label="
-                        d.stopped
-                            ? `${loc(d, 'name')} — ${t('stop.in_stop')}`
-                            : `${t('waiter.add')} ${loc(d, 'name')}`
-                    "
-                    @click="add(d)"
-                >
-                    <span class="pr-7 text-sm leading-[18px] font-medium">{{
-                        loc(d, 'name')
-                    }}</span>
-                    <span class="font-mono text-[13px] text-ink-2"
-                        ><span :class="d.old_price ? 'text-danger' : ''">{{
-                            money(d.price)
-                        }}</span
-                        ><s v-if="d.old_price" class="ml-1.5 text-ink-3">{{
-                            money(d.old_price)
-                        }}</s></span
+                    <button
+                        v-for="c in menu"
+                        :key="c.id"
+                        type="button"
+                        role="tab"
+                        :aria-selected="activeCat === c.id"
+                        class="h-11 shrink-0 rounded-md border px-3.5 text-sm font-medium"
+                        :class="
+                            activeCat === c.id
+                                ? 'border-ink bg-ink text-paper'
+                                : 'border-line'
+                        "
+                        @click="activeCat = c.id"
                     >
-                    <span
-                        v-if="picks[d.id]"
-                        class="absolute top-2 right-2 flex size-[26px] items-center justify-center rounded-sm bg-brand font-mono text-sm font-semibold text-brand-ink"
-                        >{{ picks[d.id].qty }}</span
+                        {{ loc(c, 'name') }}
+                    </button>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <button
+                        v-for="d in dishes"
+                        :key="d.id"
+                        type="button"
+                        class="relative flex min-h-[76px] flex-col justify-between gap-1.5 rounded-lg border p-3 text-left active:translate-y-px"
+                        :class="[
+                            picks[d.id]
+                                ? 'border-2 border-brand bg-brand-soft'
+                                : 'border-line bg-surface',
+                            d.stopped ? 'cursor-not-allowed opacity-50' : '',
+                        ]"
+                        :disabled="d.stopped"
+                        :aria-label="
+                            d.stopped
+                                ? `${loc(d, 'name')} — ${t('stop.in_stop')}`
+                                : `${t('waiter.add')} ${loc(d, 'name')}`
+                        "
+                        @click="add(d)"
                     >
-                    <span v-if="d.stopped" class="absolute top-2 right-2"
-                        ><Badge tone="muted">{{
-                            t('stop.in_stop')
-                        }}</Badge></span
-                    >
-                </button>
-            </div>
+                        <span class="pr-7 text-sm leading-[18px] font-medium">{{
+                            loc(d, 'name')
+                        }}</span>
+                        <span class="font-mono text-[13px] text-ink-2"
+                            ><span :class="d.old_price ? 'text-danger' : ''">{{
+                                money(d.price)
+                            }}</span
+                            ><s v-if="d.old_price" class="ml-1.5 text-ink-3">{{
+                                money(d.old_price)
+                            }}</s></span
+                        >
+                        <span
+                            v-if="picks[d.id]"
+                            class="absolute top-2 right-2 flex size-[26px] items-center justify-center rounded-sm bg-brand font-mono text-sm font-semibold text-brand-ink"
+                            >{{ picks[d.id].qty }}</span
+                        >
+                        <span v-if="d.stopped" class="absolute top-2 right-2"
+                            ><Badge tone="muted">{{
+                                t('stop.in_stop')
+                            }}</Badge></span
+                        >
+                    </button>
+                </div>
+            </template>
             <div class="h-24" aria-hidden="true" />
         </div>
 
         <div
+            v-if="isOpen"
             class="fixed inset-x-0 bottom-[78px] z-10 grid grid-cols-[104px_1fr] gap-2 border-t border-line bg-surface px-3 py-2.5"
         >
             <Btn
@@ -476,6 +551,26 @@ useRealtime('waiters', 'waiter.alert', (payload) => {
                     :disabled="reason.trim().length < 3"
                     @click="confirmRemove"
                     >{{ t('common.delete') }}</Btn
+                >
+            </template>
+        </Modal>
+
+        <Modal
+            :show="billWarn"
+            :title="t('waiter.unsent_title')"
+            @close="billWarn = false"
+        >
+            <p class="text-sm">
+                {{ t('waiter.unsent_body', { n: unsentCount }) }}
+            </p>
+            <template #footer>
+                <Btn variant="ghost" @click="billWarn = false">{{
+                    t('common.close')
+                }}</Btn>
+                <Btn
+                    v-if="pickCount || groups.draft.length"
+                    @click="sendFromWarn"
+                    >{{ t('waiter.to_kitchen') }}</Btn
                 >
             </template>
         </Modal>
@@ -532,7 +627,7 @@ useRealtime('waiters', 'waiter.alert', (payload) => {
                     {{ t('waiter.no_free_tables') }}
                 </p>
 
-                <template v-if="waiters.length">
+                <template v-if="transferTargets.length">
                     <label for="transfer" class="text-[13px] font-medium">{{
                         t('waiter.transfer')
                     }}</label>
@@ -542,7 +637,11 @@ useRealtime('waiters', 'waiter.alert', (payload) => {
                         size="lg"
                         :placeholder="t('waiter.pick_waiter')"
                     >
-                        <option v-for="w in waiters" :key="w.id" :value="w.id">
+                        <option
+                            v-for="w in transferTargets"
+                            :key="w.id"
+                            :value="w.id"
+                        >
                             {{ w.name }}
                         </option>
                     </Select>

@@ -12,7 +12,7 @@
             // Гостевые страницы, кухня и печатные формы тему не меняют.
             $component = $page['component'] ?? '';
             $themed = ! str_starts_with($component, 'Guest/') && ! str_starts_with($component, 'Kitchen/')
-                && ! in_array($component, ['Tables/Print', 'Cashier/Receipt'], true);
+                && ! in_array($component, ['Tables/Print', 'Cashier/Receipt', 'Error'], true);
         @endphp
         @if ($themed)
             <script>

@@ -23,15 +23,31 @@ class MyShiftsController extends Controller
         $monthStart = $today->startOfMonth();
 
         return Inertia::render('Shifts/Mine', [
+            // Ближайшие — те, что ещё не закончились; сегодняшняя уже отработанная смена уходит в «прошедшие».
             'upcoming' => $this->shifts->shiftsBetween($today, $today->addDays(31), $user->id)
+                ->filter(fn (Shift $s) => $s->ends_at->isFuture())
                 ->map(fn (Shift $s) => [
                     'id' => $s->id,
                     'starts_at' => $s->starts_at->toIso8601String(),
                     'ends_at' => $s->ends_at->toIso8601String(),
                     'note' => $s->note,
                 ])->values(),
+            // Что получилось со сменами месяца: опоздания и пропуски видны по дням, а не одной цифрой.
+            'past' => $this->shifts->shiftsBetween($monthStart, now(), $user->id)
+                ->reverse()
+                ->map(fn (Shift $s) => [
+                    'id' => $s->id,
+                    'starts_at' => $s->starts_at->toIso8601String(),
+                    'ends_at' => $s->ends_at->toIso8601String(),
+                    'minutes' => $s->attendance?->minutes(),
+                    'forgotten' => (bool) $s->attendance?->isForgotten(),
+                    'late' => $this->shifts->lateMinutes($s, $s->attendance),
+                    'early' => $this->shifts->earlyMinutes($s, $s->attendance),
+                    'missed' => $s->attendance === null && $s->ends_at->isPast(),
+                    'ongoing' => $s->ends_at->isFuture(),
+                ])->values(),
             'month' => $this->shifts->timesheet($monthStart, $monthStart->addMonth(), $user->id)->first(),
-            'recent' => Attendance::query()->where('user_id', $user->id)->latest('clock_in')->limit(10)->get()
+            'recent' => Attendance::query()->where('user_id', $user->id)->with('shift')->latest('clock_in')->limit(10)->get()
                 ->map(fn (Attendance $a) => ShiftController::attendanceRow($a))->values(),
             'onShift' => $this->shifts->openAttendance($user) !== null,
         ]);

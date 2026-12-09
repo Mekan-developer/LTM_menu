@@ -115,10 +115,25 @@ class StockController extends Controller
             'document' => isset($data['document']) ? (int) $data['document'] : null,
         ];
         $page = $this->stock->movements($from, $to, $filters);
+        // Шапка документа — из самого документа: итог по всем строкам, а не по первой странице,
+        // и инвентаризация, где всё сошлось (строк нет), тоже открывается.
+        $document = $filters['document'] ? $this->stock->document($filters['document']) : null;
+        abort_if($filters['document'] && $document === null, 404);
 
         return Inertia::render('Stock/History', [
             'period' => ['from' => $from->toDateString(), 'to' => $to->toDateString()],
             'filters' => $filters,
+            'document' => $document ? [
+                'id' => $document->id,
+                'type' => $document->type->value,
+                'reason' => $document->reason?->value,
+                'note' => $document->note,
+                'user' => $document->user?->name,
+                'total' => $document->total,
+                'shortage' => (int) $document->getAttribute('shortage'),
+                'surplus' => (int) $document->getAttribute('surplus'),
+                'created_at' => $document->created_at->toIso8601String(),
+            ] : null,
             'types' => array_map(fn (StockMovementType $t) => $t->value, StockMovementType::cases()),
             'products' => Product::query()->orderBy('name_ru')->get(['id', 'name_tm', 'name_ru']),
             'movements' => [
@@ -160,9 +175,10 @@ class StockController extends Controller
             $xlsx->addRow([
                 $b[app()->getLocale() === 'ru' ? 'name_ru' : 'name_tm'],
                 __('crm.costing.unit_'.$b['unit']),
-                ['v' => $b['quantity'], 's' => 'decimal'],
-                ['v' => $b['min'], 's' => 'decimal'],
-                ['v' => $b['to_buy'], 's' => 'decimal'],
+                // Количества как есть (0,35 кг), формат с одним знаком показал бы «0,4».
+                (float) $b['quantity'],
+                (float) $b['min'],
+                (float) $b['to_buy'],
             ]);
         }
 

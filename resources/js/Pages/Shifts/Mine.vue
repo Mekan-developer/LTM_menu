@@ -1,11 +1,13 @@
 <script setup>
+import { computed } from 'vue';
 import AdminLayout from '@/Layouts/AdminLayout.vue';
 import Badge from '@/Components/Badge.vue';
 import { useI18n } from '@/i18n';
 import { date, time } from '@/utils/format';
 
-defineProps({
+const props = defineProps({
     upcoming: { type: Array, default: () => [] },
+    past: { type: Array, default: () => [] },
     month: { type: Object, default: null },
     recent: { type: Array, default: () => [] },
     onShift: { type: Boolean, default: false },
@@ -14,11 +16,42 @@ defineProps({
 const { t } = useI18n();
 const hm = (min) =>
     `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`;
-const weekday = (iso) =>
-    new Date(iso).toLocaleDateString('ru-RU', {
-        weekday: 'short',
-        timeZone: 'Asia/Ashgabat',
-    });
+
+// День недели по времени Ашхабада и на языке интерфейса (в браузерах нет туркменской локали).
+const TZ = 'Asia/Ashgabat';
+const ymd = (iso) =>
+    new Date(iso).toLocaleDateString('sv-SE', { timeZone: TZ });
+const weekday = (iso) => {
+    const dow = new Date(`${ymd(iso)}T12:00:00Z`).getUTCDay(); // 0 — воскресенье
+    return t('dash.weekdays')[(dow + 6) % 7];
+};
+// «Сегодня» и «Завтра» вместо даты, чтобы ближайшая смена бросалась в глаза.
+const dayWord = (iso) => {
+    const day = ymd(iso);
+    const now = Date.now();
+    if (day === ymd(now)) return t('shifts.today');
+    if (day === ymd(now + 86400000)) return t('shifts.tomorrow');
+    return null;
+};
+
+// Итог прошедшей смены одной строкой: отработала, опоздание, пропуск, нет ухода.
+const outcome = (s) => {
+    if (s.ongoing && !s.forgotten)
+        return { tone: 'text-ok', text: t('shifts.working') };
+    if (s.missed) return { tone: 'text-danger', text: t('shifts.missed') };
+    if (s.forgotten)
+        return { tone: 'text-danger', text: t('shifts.no_clock_out') };
+    const notes = [];
+    if (s.late) notes.push(t('shifts.late_n', { n: s.late }));
+    if (s.early) notes.push(t('shifts.early_n', { n: s.early }));
+    return notes.length
+        ? { tone: 'text-ochre-ink', text: notes.join(', ') }
+        : { tone: 'text-ink-3', text: hm(s.minutes ?? 0) };
+};
+const problems = computed(() => ({
+    missed: props.month?.missed ?? 0,
+    forgotten: props.month?.forgotten ?? 0,
+}));
 </script>
 
 <template>
@@ -64,6 +97,19 @@ const weekday = (iso) =>
             </div>
             <p class="-mt-3 text-xs text-ink-3">{{ t('shifts.this_month') }}</p>
 
+            <div
+                v-if="problems.missed || problems.forgotten"
+                role="status"
+                class="flex flex-col gap-1 rounded-md bg-ochre-soft px-4 py-2.5 text-sm text-ochre-ink"
+            >
+                <span v-if="problems.missed">{{
+                    t('shifts.mine_missed', { n: problems.missed })
+                }}</span>
+                <span v-if="problems.forgotten">{{
+                    t('shifts.mine_forgotten', { n: problems.forgotten })
+                }}</span>
+            </div>
+
             <section
                 class="overflow-hidden rounded-lg border border-line bg-surface"
             >
@@ -78,10 +124,15 @@ const weekday = (iso) =>
                     class="flex items-center justify-between gap-3 border-t border-line px-4 py-2.5 first:border-t-0"
                 >
                     <span
-                        ><span class="capitalize text-ink-2">{{
+                        ><span class="text-ink-2">{{
                             weekday(s.starts_at)
                         }}</span>
-                        {{ date(s.starts_at) }}</span
+                        {{ date(s.starts_at) }}
+                        <span
+                            v-if="dayWord(s.starts_at)"
+                            class="ml-1 rounded-sm bg-brand-soft px-1.5 py-0.5 text-xs font-semibold"
+                            >{{ dayWord(s.starts_at) }}</span
+                        ></span
                     >
                     <span class="font-mono font-semibold"
                         >{{ time(s.starts_at) }}–{{ time(s.ends_at) }}</span
@@ -92,6 +143,40 @@ const weekday = (iso) =>
                     class="px-4 py-8 text-center text-sm text-ink-3"
                 >
                     {{ t('shifts.no_upcoming') }}
+                </p>
+            </section>
+
+            <section
+                class="overflow-hidden rounded-lg border border-line bg-surface"
+            >
+                <h2
+                    class="border-b border-line px-4 py-3 text-base font-semibold"
+                >
+                    {{ t('shifts.past_month') }}
+                </h2>
+                <div
+                    v-for="s in past"
+                    :key="s.id"
+                    class="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 border-t border-line px-4 py-2.5 text-sm first:border-t-0"
+                >
+                    <span
+                        ><span class="text-ink-2">{{
+                            weekday(s.starts_at)
+                        }}</span>
+                        {{ date(s.starts_at) }}
+                        <span class="ml-1 font-mono text-ink-3"
+                            >{{ time(s.starts_at) }}–{{ time(s.ends_at) }}</span
+                        ></span
+                    >
+                    <span class="font-medium" :class="outcome(s).tone">{{
+                        outcome(s).text
+                    }}</span>
+                </div>
+                <p
+                    v-if="!past.length"
+                    class="px-4 py-8 text-center text-sm text-ink-3"
+                >
+                    {{ t('shifts.no_past') }}
                 </p>
             </section>
 
@@ -113,7 +198,10 @@ const weekday = (iso) =>
                         >{{ time(a.clock_in) }}–{{
                             a.clock_out ? time(a.clock_out) : '…'
                         }}
-                        <span class="text-ink-3"
+                        <span v-if="a.forgotten" class="text-danger"
+                            >· {{ t('shifts.no_clock_out') }}</span
+                        >
+                        <span v-else class="text-ink-3"
                             >· {{ hm(a.minutes) }}</span
                         ></span
                     >

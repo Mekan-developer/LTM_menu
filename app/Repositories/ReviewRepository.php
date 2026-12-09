@@ -25,7 +25,12 @@ class ReviewRepository
     public function submitted(bool $onlyLow, int $perPage = 30): LengthAwarePaginator
     {
         return Review::query()
-            ->with(['order:id,dining_table_id,total,paid_at', 'order.table:id,number', 'waiter:id,name'])
+            // Заказ могли удалить в корзину — отзыв при этом остаётся, и сумма с номером тоже.
+            ->with([
+                'order' => fn ($q) => $q->withTrashed()->select('id', 'dining_table_id', 'channel', 'total', 'paid_at'),
+                'order.table:id,number',
+                'waiter:id,name',
+            ])
             ->whereNotNull('submitted_at')
             ->when($onlyLow, fn ($q) => $q->where('rating', '<=', Review::LOW_RATING))
             ->latest('submitted_at')
@@ -58,9 +63,15 @@ class ReviewRepository
             ->where('rating', '<=', Review::LOW_RATING)->whereNull('seen_at')->count();
     }
 
-    public function markLowSeen(): void
+    /**
+     * Низкие оценки, которые показали на экране, считаются увиденными. Остальные (на других
+     * страницах списка) остаются «новыми» — иначе их можно пропустить, ни разу не увидев.
+     *
+     * @param  array<int, int>  $ids
+     */
+    public function markLowSeen(array $ids): void
     {
-        Review::query()->whereNotNull('submitted_at')
+        Review::query()->whereIn('id', $ids)->whereNotNull('submitted_at')
             ->where('rating', '<=', Review::LOW_RATING)->whereNull('seen_at')
             ->update(['seen_at' => now()]);
     }

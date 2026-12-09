@@ -105,6 +105,10 @@ class BookingService
         }
 
         [$from, $to] = $this->interval($data['date'], $data['time']);
+        // Опоздавшему гостю можно назначить стол, не трогая время; перенести бронь в прошлое — нельзя.
+        if (! $from->equalTo($booking->starts_at)) {
+            $this->assertNotInPast($from, 'staff');
+        }
         $lines = $this->preorderLines($data['items'] ?? []);
         $guest = $this->guests->findOrCreateByPhone($data['phone'], $data['name'], 'booking', $user);
         $tableId = isset($data['dining_table_id']) ? (int) $data['dining_table_id'] : null;
@@ -173,6 +177,11 @@ class BookingService
             throw ValidationException::withMessages(['dining_table_id' => __('crm.bookings.no_table')]);
         }
 
+        // Иначе заказ откроется сегодня по брони на другой день — скорее всего, промах кнопкой.
+        if (! $booking->starts_at->isSameDay(now())) {
+            throw ValidationException::withMessages(['status' => __('crm.bookings.arrive_other_day')]);
+        }
+
         $booking->loadMissing('items');
         /** @var list<string> $stations */
         $stations = array_values($booking->items->map(fn ($i) => $i->station->value)->unique()->all());
@@ -181,7 +190,7 @@ class BookingService
             $table = DiningTable::query()->lockForUpdate()->findOrFail($booking->dining_table_id);
 
             if ($this->orders->activeForTableLocked($table) !== null) {
-                throw ValidationException::withMessages(['dining_table_id' => __('crm.order.table_busy')]);
+                throw ValidationException::withMessages(['dining_table_id' => __('crm.orders.table_busy', ['table' => $table->number])]);
             }
 
             $hasItems = $booking->items->isNotEmpty();

@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref } from 'vue';
+import { nextTick, onMounted, ref } from 'vue';
 import { Head, Link } from '@inertiajs/vue3';
 import QRCode from 'qrcode';
 import { useI18n } from '@/i18n';
@@ -17,6 +17,11 @@ onMounted(async () => {
         ]),
     );
     qr.value = Object.fromEntries(entries);
+    // Кнопка «PDF» у стола: сразу окно печати, там «Сохранить как PDF».
+    if (new URLSearchParams(window.location.search).has('auto')) {
+        await nextTick();
+        print();
+    }
 });
 </script>
 

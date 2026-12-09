@@ -27,6 +27,15 @@ export const axisMoney = (minor) =>
         .toLocaleString('ru-RU')
         .replace(/ /g, ' ');
 
+// Шаг подписей оси X: «05.11» занимает ~36px, держим между подписями не меньше 48px.
+export const labelEvery = (count, width) =>
+    Math.max(1, Math.ceil(count / Math.max(2, Math.floor(width / 48))));
+
+// Подпись i-й точки: каждая every-я и последняя; обычную, слишком близкую к последней, пропускаем —
+// иначе «07.12» и «08.12» налезают друг на друга.
+export const showLabel = (i, count, every) =>
+    i === count - 1 || (i % every === 0 && count - 1 - i >= every);
+
 export const shortDate = (iso) => {
     const [, m, d] = iso.split('-');
     return `${d}.${m}`;

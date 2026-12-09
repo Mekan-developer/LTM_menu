@@ -23,6 +23,12 @@ class Guest extends Model implements AuthenticatableContract
         return ['birthday' => 'date', 'bonus_balance' => 'integer'];
     }
 
+    /** Имя-заглушка «Гость» / «Myhman»: гостя завели по одному телефону (касса, приложение). */
+    public function hasPlaceholderName(): bool
+    {
+        return in_array($this->name, [trans('crm.guests.unnamed', [], 'ru'), trans('crm.guests.unnamed', [], 'tk')], true);
+    }
+
     /** @return HasMany<BonusTransaction, $this> */
     public function bonusTransactions(): HasMany
     {

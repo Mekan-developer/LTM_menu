@@ -25,13 +25,15 @@ const view = ref('all');
 const search = ref('');
 const shown = computed(() => {
     const q = search.value.trim().toLowerCase();
-    return props.balances.filter(
-        (b) =>
-            (view.value === 'all' ||
-                (view.value === 'to_buy' && b.to_buy > 0) ||
-                (view.value === 'negative' && b.quantity < 0)) &&
-            (!q || `${b.name_tm} ${b.name_ru}`.toLowerCase().includes(q)),
-    );
+    return props.balances
+        .filter(
+            (b) =>
+                (view.value === 'all' ||
+                    (view.value === 'to_buy' && b.to_buy > 0) ||
+                    (view.value === 'negative' && b.quantity < 0)) &&
+                (!q || `${b.name_tm} ${b.name_ru}`.toLowerCase().includes(q)),
+        )
+        .sort((a, b) => loc(a, 'name').localeCompare(loc(b, 'name')));
 });
 const toBuy = computed(() => props.balances.filter((b) => b.to_buy > 0));
 
@@ -45,8 +47,12 @@ function editMin(b) {
     minError.value = null;
 }
 function saveMin() {
-    const value = parseQty(minInput.value) ?? 0;
-    if (value < 0) return;
+    // Пусто — минимум снят (0). Мусор не превращаем в 0 молча: так пропал бы настоящий минимум.
+    const value = minInput.value.trim() === '' ? 0 : parseQty(minInput.value);
+    if (value === null || value < 0) {
+        minError.value = t('stock.bad_qty');
+        return;
+    }
     router.put(
         route('stock.minimum', editing.value.id),
         { min: value },

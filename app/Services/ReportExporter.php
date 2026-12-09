@@ -111,7 +111,7 @@ class ReportExporter
         $data = $this->reports->dishes($from, $to, 50);
         $name = app()->getLocale() === 'ru' ? 'name_ru' : 'name_tm';
         $xlsx = (new XlsxWriter(__('crm.reports.dishes')))
-            ->setWidths([34, 10, 14])
+            ->setWidths([34, 10, 14, 16, 14, 14])
             ->addRow([['v' => __('crm.reports.top_dishes'), 's' => 'bold']])
             ->addHeader([__('crm.reports.dish'), __('crm.reports.qty'), __('crm.reports.amount')]);
 
@@ -125,6 +125,25 @@ class ReportExporter
         foreach ($data['rare'] as $d) {
             $xlsx->addRow([$d[$name], $d['qty'], self::money($d['amount'])]);
         }
+
+        // Прибыль: себестоимость по калькуляции × количество.
+        $xlsx->addRow([])->addRow([['v' => __('crm.reports.profit_title'), 's' => 'bold']])
+            ->addHeader([
+                __('crm.reports.dish'), __('crm.reports.qty'), __('crm.reports.amount'),
+                __('crm.reports.cost'), __('crm.reports.profit'), __('crm.reports.cost_share'),
+            ]);
+
+        foreach ($data['profit'] as $d) {
+            $xlsx->addRow($d['cost'] === null
+                ? [$d[$name], $d['qty'], self::money($d['amount']), __('crm.reports.no_recipe')]
+                : [$d[$name], $d['qty'], self::money($d['amount']), self::money($d['cost']), self::money($d['profit']), $d['share']]);
+        }
+
+        $t = $data['profit_totals'];
+        $xlsx->addRow([
+            ['v' => __('crm.reports.total'), 's' => 'bold'], null,
+            self::money($t['amount']), self::money($t['cost']), self::money($t['profit']), $t['share'],
+        ]);
 
         return $xlsx;
     }

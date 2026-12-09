@@ -2,6 +2,7 @@
 
 use App\Enums\Permission;
 use App\Enums\SystemRole;
+use App\Models\ActionLog;
 use App\Models\Role;
 
 it('в системе есть роли «Курьер» и «Бухгалтер», и их нельзя удалить', function () {
@@ -36,4 +37,31 @@ it('курьер после входа попадает на свой экран
 it('право «Отзывы» по умолчанию у администратора зала, у официанта — нет', function () {
     expect(staff(SystemRole::HallAdmin)->hasPermission(Permission::Reviews))->toBeTrue()
         ->and(staff(SystemRole::Waiter)->hasPermission(Permission::Reviews))->toBeFalse();
+});
+
+it('в журнал попадает, какие права роли добавлены и сняты, а сохранение без изменений не пишется', function () {
+    $role = Role::where('slug', SystemRole::Waiter->value)->firstOrFail();
+    $before = $role->permissionKeys();
+    $form = ['name_tm' => $role->name_tm, 'name_ru' => $role->name_ru];
+    $this->actingAs(staff(SystemRole::Owner));
+
+    $this->put(route('roles.update', $role), [...$form, 'permissions' => $before])->assertSessionHasNoErrors();
+    expect(ActionLog::count())->toBe(0);
+
+    $after = [...array_values(array_diff($before, ['area_waiter'])), 'stop_list'];
+    $this->put(route('roles.update', $role), [...$form, 'permissions' => $after])->assertSessionHasNoErrors();
+
+    expect(ActionLog::sole())
+        ->action->toBe('role_permissions_changed')
+        ->payload->toMatchArray(['role' => $role->localizedName(), 'added' => ['stop_list'], 'removed' => ['area_waiter']]);
+});
+
+it('две роли с одним названием завести нельзя', function () {
+    $waiter = Role::where('slug', SystemRole::Waiter->value)->firstOrFail();
+
+    $this->actingAs(staff(SystemRole::Owner))->post(route('roles.store'), [
+        'name_tm' => 'Uly ofisiant', 'name_ru' => $waiter->name_ru, 'permissions' => ['area_waiter'],
+    ])->assertSessionHasErrors('name_ru');
+
+    expect(Role::where('name_tm', 'Uly ofisiant')->exists())->toBeFalse();
 });

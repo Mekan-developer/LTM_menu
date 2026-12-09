@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { Head, Link, router } from '@inertiajs/vue3';
 import axios from 'axios';
 import LangSwitch from '@/Components/LangSwitch.vue';
@@ -100,16 +100,22 @@ async function refreshMenu() {
 }
 
 let timer = null;
+// Телефон разблокировали, вкладку открыли снова: меню, цены и стоп-лист — свежие сразу.
+const onVisible = () => {
+    if (document.visibilityState === 'visible') refreshMenu();
+};
 onMounted(() => {
     write(menuKey, { version: props.version, menu: props.menu });
     // Возврат «назад» после заказа восстанавливает старую страницу — обновляем сразу.
     refreshMenu();
     timer = setInterval(refreshMenu, 60000);
     window.addEventListener('online', refreshMenu);
+    document.addEventListener('visibilitychange', onVisible);
 });
 onUnmounted(() => {
     clearInterval(timer);
     window.removeEventListener('online', refreshMenu);
+    document.removeEventListener('visibilitychange', onVisible);
 });
 
 /*
@@ -189,6 +195,28 @@ watch(count, (n) => {
     if (n === 0 && !problems.value.length) cartOpen.value = false;
 });
 
+/*
+ * Страница могла пролежать открытой дольше сеанса: сервер отвечает 419. Обновляем сеанс
+ * запросом меню и повторяем отправку один раз — гость этого не заметит.
+ */
+async function post(url, payload) {
+    try {
+        return await axios.post(url, payload);
+    } catch (e) {
+        if (e.response?.status !== 419) throw e;
+        await refreshMenu();
+        return axios.post(url, payload);
+    }
+}
+
+// Ошибки полей лежат внизу длинной формы, а кнопка отправки закреплена: показываем первую.
+async function showFirstInvalid() {
+    await nextTick();
+    const field = document.querySelector('[aria-invalid="true"]');
+    field?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    field?.focus({ preventScroll: true });
+}
+
 async function submit() {
     if (!lines.value.length || sending.value) return;
     sending.value = true;
@@ -203,13 +231,13 @@ async function submit() {
     const c = contact.value;
     try {
         const { data } = isDelivery
-            ? await axios.post(route('guest.delivery.store'), {
+            ? await post(route('guest.delivery.store'), {
                   ...c,
                   address: c.type === 'delivery' ? c.address : null,
                   items,
                   comment: comment.value || null,
               })
-            : await axios.post(route('guest.orders.store', props.table.token), {
+            : await post(route('guest.orders.store', props.table.token), {
                   items,
                   comment: comment.value || null,
               });
@@ -236,18 +264,37 @@ async function submit() {
             });
             cart.value = next;
         } else if (e.response?.status === 422) {
-            // Ошибки полей формы доставки — под полями.
+            // Ошибки полей формы доставки — под полями; общая строка только когда полей нет.
             fieldErrors.value = Object.fromEntries(
                 Object.entries(e.response.data.errors ?? {}).map(([k, v]) => [
                     k,
                     v[0],
                 ]),
             );
-            error.value = e.response.data.message;
-        } else if (!navigator.onLine || !e.response) {
-            error.value = t('guest.offline');
+            error.value = Object.keys(fieldErrors.value).some(
+                (k) => k in contact.value,
+            )
+                ? ''
+                : (Object.values(fieldErrors.value)[0] ??
+                  e.response.data.message);
+            showFirstInvalid();
         } else {
-            error.value = e.response?.data?.message ?? t('guest.error');
+            // Остальное — понятной фразой на языке гостя, а не английским текстом сервера.
+            const status = e.response?.status;
+            error.value =
+                !navigator.onLine || !e.response
+                    ? t('guest.offline')
+                    : status === 429
+                      ? t('guest.too_many')
+                      : status === 419
+                        ? t('guest.expired')
+                        : status === 404
+                          ? t(
+                                isDelivery
+                                    ? 'guest.delivery_off'
+                                    : 'guest.qr_expired',
+                            )
+                          : t('guest.error');
         }
     } finally {
         sending.value = false;
@@ -580,7 +627,9 @@ async function submit() {
                         <div class="flex items-center gap-3">
                             <img
                                 v-if="hasPhoto(l.dish)"
-                                :src="l.dish.photo_url"
+                                :src="
+                                    l.dish.photo_thumb_url ?? l.dish.photo_url
+                                "
                                 alt=""
                                 class="size-14 shrink-0 rounded-xl bg-g-photo object-cover"
                                 @error="photoFailed(l.dish.id)"

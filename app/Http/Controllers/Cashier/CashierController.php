@@ -46,12 +46,16 @@ class CashierController extends Controller
     {
         $user = $request->user();
         $queue = $this->orders->activeForCashier();
-        $selectedId = $request->integer('order') ?: $queue->first()?->id;
+        // Счёт берём только из очереди: оплаченный другим кассиром или чужой (доставка)
+        // не открывается с панелью оплаты. Выбранный счёт пропал — не подменяем его другим столом.
+        $requested = $request->integer('order');
+        $selectedId = $requested ? ($queue->contains('id', $requested) ? $requested : null) : $queue->first()?->id;
         $selected = $selectedId ? Order::find($selectedId) : null;
 
         return Inertia::render('Cashier/Index', [
             'queue' => OrderResource::collection($queue),
             'selected' => $selected ? new OrderResource($this->orders->loadForScreen($selected)) : null,
+            'selectedGone' => $requested > 0 && $selected === null,
             'summary' => fn () => $this->cashier->daySummary(),
             'recent' => fn () => PaymentResource::collection($this->payments->recentForCashier()),
             // Наличные, которые курьеры должны сдать (ТЗ 2.6).
@@ -81,6 +85,11 @@ class CashierController extends Controller
     public function receiveCash(Request $request, User $user): RedirectResponse
     {
         $amount = $this->deliveryService->receiveCash($user, $request->user());
+
+        // Деньги уже принял другой кассир или курьер всё сдал — не пишем «принято 0».
+        if ($amount === 0) {
+            return back()->with('error', __('crm.cashier.nothing_to_receive'));
+        }
 
         return back()->with('success', __('crm.delivery.cash_received', ['sum' => Money::format($amount)]));
     }

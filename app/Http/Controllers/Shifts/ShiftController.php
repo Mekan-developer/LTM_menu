@@ -28,7 +28,7 @@ class ShiftController extends Controller
         $data = $request->validate([
             'week' => ['nullable', 'date_format:Y-m-d'],
             'from' => ['nullable', 'date_format:Y-m-d'],
-            'to' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
         ]);
 
         $monday = CarbonImmutable::parse($data['week'] ?? 'now')->startOfWeek();
@@ -144,6 +144,7 @@ class ShiftController extends Controller
             'clock_in' => $a->clock_in->toIso8601String(),
             'clock_out' => $a->clock_out?->toIso8601String(),
             'minutes' => $a->minutes(),
+            'forgotten' => $a->isForgotten(),
             'corrected' => $a->corrected_by !== null,
             'correction_reason' => $a->correction_reason,
         ];

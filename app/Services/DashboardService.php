@@ -10,6 +10,9 @@ use App\Repositories\ReportRepository;
 /** Главная админки (ТЗ 2.10): выручка, счета, средний чек, брони, занятые столы за сегодня; выручка за 7 дней. */
 class DashboardService
 {
+    /** Заказ на столе дольше этого — «возможно, забыли закрыть» (как на схеме зала и в «Все заказы»). */
+    public const STALE_HOURS = 12;
+
     public function __construct(
         private readonly PaymentRepository $payments,
         private readonly ReportRepository $reports,
@@ -53,6 +56,8 @@ class DashboardService
                 'card' => (int) $todayPayments->sum('card_amount'),
                 'open_tables' => $this->reports->activeOrdersCount(),
                 'tables' => $this->reports->tablesCount(),
+                // Забытые открытыми заказы тоже «занимают» стол — показываем их отдельно со ссылкой.
+                'stale_tables' => $this->reports->staleActiveTables(self::STALE_HOURS),
                 'bookings' => $this->bookings->countForDay($today), // брони на сегодня (ТЗ 2.10)
             ],
             'series' => $series,

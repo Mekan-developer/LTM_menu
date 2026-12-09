@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import FlashToast from '@/Components/FlashToast.vue';
 import Drawer from '@/Components/Drawer.vue';
@@ -9,7 +9,6 @@ import { elapsed, minutesSince, time } from '@/utils/format';
 import { useNow } from '@/composables/useNow';
 import { useRealtime } from '@/composables/useRealtime';
 import { useSound } from '@/composables/useSound';
-import { useIdleLogout } from '@/composables/useIdleLogout';
 
 const props = defineProps({
     station: { type: String, required: true },
@@ -22,7 +21,10 @@ const { t, loc } = useI18n();
 const page = usePage();
 const now = useNow();
 const sound = useSound();
-useIdleLogout();
+const { blocked: soundBlocked } = sound;
+onMounted(sound.check);
+// Без выхода по бездействию: экран кухни висит на стене, его не трогают по многу минут,
+// а после выхода новые заказы перестали бы появляться.
 
 const canStop = computed(() =>
     page.props.auth.user?.permissions.includes('stop_list'),
@@ -77,8 +79,34 @@ watch(
     },
 );
 
-const reload = () => router.reload({ only: ['board'], preserveScroll: true });
+// Пропала связь — доска замирает и выглядит как «заказов нет». Показываем это в шапке.
+const offline = ref(false);
+const reload = () =>
+    router.reload({
+        only: ['board'],
+        preserveScroll: true,
+        onSuccess: () => {
+            offline.value = false;
+        },
+        // false — ошибка обработана здесь, Inertia не бросает её дальше.
+        onNetworkError: () => {
+            offline.value = true;
+            return false;
+        },
+    });
 useRealtime(`kitchen.${props.station}`, 'kitchen.changed', reload, 10000);
+const markOffline = () => {
+    offline.value = true;
+};
+// Сеть вернулась — доска обновляется сразу, не дожидаясь опроса.
+onMounted(() => {
+    window.addEventListener('online', reload);
+    window.addEventListener('offline', markOffline);
+});
+onUnmounted(() => {
+    window.removeEventListener('online', reload);
+    window.removeEventListener('offline', markOffline);
+});
 
 // Стоп-лист открывается панелью сбоку, экран кухни остаётся под ней.
 const stopOpen = ref(false);
@@ -101,12 +129,23 @@ function ready(item) {
             // Несколько блюд подряд: новое нажатие не должно отменять предыдущий запрос.
             async: true,
             preserveScroll: true,
-            onError: undo,
-            onHttpException: undo,
-            onNetworkError: undo,
+            // Позиция уже не в работе (готова на другом экране или удалена) — берём доску с сервера.
+            onError: reload,
+            onHttpException: () => {
+                undo();
+                reload();
+            },
+            onNetworkError: () => {
+                undo();
+                offline.value = true;
+                toast.value?.push('error', t('kitchen.not_saved'));
+                return false;
+            },
         },
     );
 }
+
+const toast = ref(null);
 
 const clock = computed(() => time(new Date(now.value).toISOString()));
 
@@ -117,8 +156,9 @@ const isDelivery = (x) => Boolean(x.channel) && x.channel !== 'hall';
 <template>
     <Head :title="t(`station.${station}`)" />
     <div class="flex min-h-[100dvh] flex-col bg-k-bg font-kds text-k-ink">
+        <!-- Шапка и «Ждут выдачи» закреплены: экран на стене никто не прокручивает. -->
         <header
-            class="flex flex-wrap items-center gap-6 border-b border-k-line px-6 py-3"
+            class="sticky top-0 z-10 flex flex-wrap items-center gap-6 border-b border-k-line bg-k-bg px-6 py-3"
         >
             <nav
                 class="flex overflow-hidden rounded-md border border-k-line"
@@ -148,6 +188,20 @@ const isDelivery = (x) => Boolean(x.channel) && x.channel !== 'hall';
                 ></span
             >
             <div class="ml-auto flex items-center gap-4">
+                <span
+                    v-if="offline"
+                    class="flex h-14 items-center gap-2 rounded-md bg-k-late px-4 text-2xl font-extrabold text-white uppercase"
+                    role="alert"
+                    >{{ t('waiter.offline') }}</span
+                >
+                <button
+                    v-if="soundBlocked"
+                    type="button"
+                    class="flex h-14 items-center rounded-md bg-k-warn px-5 text-2xl font-bold text-k-bg uppercase"
+                    @click="sound.newOrder()"
+                >
+                    {{ t('kitchen.sound_on') }}
+                </button>
                 <button
                     v-if="canStop"
                     type="button"
@@ -265,7 +319,7 @@ const isDelivery = (x) => Boolean(x.channel) && x.channel !== 'hall';
         </main>
 
         <footer
-            class="flex min-h-[72px] flex-wrap items-center gap-3 border-t border-k-line bg-[#111312] px-6 py-2"
+            class="sticky bottom-0 z-10 flex min-h-[72px] flex-wrap items-center gap-3 border-t border-k-line bg-[#111312] px-6 py-2"
         >
             <span class="text-2xl font-bold text-k-dim uppercase">{{
                 t('kitchen.pickup')
@@ -278,7 +332,7 @@ const isDelivery = (x) => Boolean(x.channel) && x.channel !== 'hall';
                 {{
                     isDelivery(p)
                         ? `№${p.order_id}`
-                        : `${t('tables.table')} ${p.table}`
+                        : `${t('tables.table')} ${p.table ?? '—'}`
                 }}
                 <span class="font-mono text-lg text-k-ready">{{
                     elapsed(p.ready_at, now)
@@ -302,6 +356,6 @@ const isDelivery = (x) => Boolean(x.channel) && x.channel !== 'hall';
             <p v-else class="py-10 text-center text-sm text-ink-3">…</p>
         </Drawer>
 
-        <FlashToast />
+        <FlashToast ref="toast" />
     </div>
 </template>

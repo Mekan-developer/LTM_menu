@@ -1,7 +1,7 @@
 <script setup>
 // Экран курьера (ТЗ 1.3, 2.6): только свои заказы. «Забрал» — заказ у курьера,
 // «Доставлен» — с фактическим способом оплаты. Сверху — сколько наличных сдать в кассу.
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { router, usePage } from '@inertiajs/vue3';
 import AdminLayout from '@/Layouts/AdminLayout.vue';
 import Btn from '@/Components/Btn.vue';
@@ -12,7 +12,8 @@ import DeliveryAddress from '@/Components/DeliveryAddress.vue';
 import { useI18n } from '@/i18n';
 import { useRealtime } from '@/composables/useRealtime';
 import { useSound } from '@/composables/useSound';
-import { money, phone, time } from '@/utils/format';
+import { dateTime, money, phone, time } from '@/utils/format';
+import { STALE_HOURS, isStale } from '@/Components/Hall/hall';
 
 const props = defineProps({
     deliveries: { type: Array, default: () => [] },
@@ -20,32 +21,66 @@ const props = defineProps({
 });
 
 const { t, loc } = useI18n();
-const page = usePage();
 const sound = useSound();
-const me = computed(() => page.props.auth.user?.id);
 
-// Сигнал, когда заказ назначен этому курьеру или стал готов.
-useRealtime('deliveries', 'deliveries.changed', (e) => {
-    if (
-        e &&
-        e.courier_id === me.value &&
-        ['ready', 'cooking', 'accepted', 'new'].includes(e.status)
-    )
-        sound.newOrder();
-    router.reload({ only: ['deliveries', 'cashOwed'], preserveScroll: true });
-});
-
-const active = computed(() =>
-    props.deliveries.filter(
-        (d) => !['delivered', 'issued', 'cancelled'].includes(d.status),
-    ),
+useRealtime('deliveries', 'deliveries.changed', () =>
+    router.reload({ only: ['deliveries', 'cashOwed'], preserveScroll: true }),
 );
+
+const isActive = (d) =>
+    !['delivered', 'issued', 'cancelled'].includes(d.status);
+const active = computed(() => props.deliveries.filter(isActive));
 const done = computed(() =>
     props.deliveries.filter((d) => d.status === 'delivered'),
 );
-const completing = ref(null);
+
+// Сигнал — по тому, что реально изменилось у этого курьера: новый заказ или заказ готов.
+// Заказ пропал из списка (отменили или передали другому) — предупреждаем, чтобы не вёз.
+const gone = ref([]);
+watch(
+    () => props.deliveries,
+    (now, before) => {
+        const was = new Map(before.filter(isActive).map((d) => [d.id, d]));
+        const ids = new Set(now.map((d) => d.id));
+        const lost = [...was.values()].filter((d) => !ids.has(d.id));
+        const fresh = now.some(
+            (d) =>
+                isActive(d) &&
+                (!was.has(d.id) ||
+                    (d.status === 'ready' && was.get(d.id).status !== 'ready')),
+        );
+        if (lost.length) {
+            gone.value = [...gone.value, ...lost.map((d) => d.order_id)];
+        }
+        if (fresh || lost.length) sound.newOrder();
+    },
+);
+
+// Старый незакрытый заказ — с датой и предупреждением, как в «Доставке».
+const stale = (d) => isStale(d.created_at);
+
+// «Забрал»: двойное нажатие не шлёт второй запрос, ошибка видна на карточке.
+const busy = ref(null);
+const cardErrors = ref({});
 const pickUp = (d) =>
-    router.post(route('courier.pick-up', d.id), {}, { preserveScroll: true });
+    router.post(
+        route('courier.pick-up', d.id),
+        {},
+        {
+            preserveScroll: true,
+            onStart: () => {
+                busy.value = d.id;
+                cardErrors.value = { ...cardErrors.value, [d.id]: null };
+            },
+            onError: (errors) =>
+                (cardErrors.value = {
+                    ...cardErrors.value,
+                    [d.id]: Object.values(errors)[0],
+                }),
+            onFinish: () => (busy.value = null),
+        },
+    );
+const completing = ref(null);
 </script>
 
 <template>
@@ -71,6 +106,25 @@ const pickUp = (d) =>
                 }}</span>
             </div>
 
+            <div
+                v-if="gone.length"
+                role="alert"
+                class="flex items-start gap-3 rounded-lg border border-danger bg-danger-soft px-4 py-3 text-sm"
+            >
+                <span class="flex-1 font-medium text-danger">{{
+                    t('courier.gone', {
+                        n: gone.map((n) => `№${n}`).join(', '),
+                    })
+                }}</span>
+                <button
+                    type="button"
+                    class="shrink-0 font-semibold underline"
+                    @click="gone = []"
+                >
+                    {{ t('courier.gone_ok') }}
+                </button>
+            </div>
+
             <h2 class="text-sm font-semibold text-ink-2">
                 {{ t('courier.active') }} · {{ active.length }}
             </h2>
@@ -78,7 +132,13 @@ const pickUp = (d) =>
                 v-for="d in active"
                 :key="d.id"
                 class="flex flex-col gap-3 rounded-lg border bg-surface p-4"
-                :class="d.status === 'ready' ? 'border-ok' : 'border-line'"
+                :class="
+                    stale(d)
+                        ? 'border-ochre'
+                        : d.status === 'ready'
+                          ? 'border-ok'
+                          : 'border-line'
+                "
             >
                 <div class="flex items-center gap-2">
                     <span class="font-mono text-lg font-semibold"
@@ -88,9 +148,15 @@ const pickUp = (d) =>
                         t(`delivery.status_${d.status}`)
                     }}</Badge>
                     <span class="ml-auto font-mono text-xs text-ink-3">{{
-                        time(d.created_at)
+                        stale(d) ? dateTime(d.created_at) : time(d.created_at)
                     }}</span>
                 </div>
+                <p
+                    v-if="stale(d)"
+                    class="rounded-md bg-ochre-soft px-3 py-2 text-sm text-ochre-ink"
+                >
+                    {{ t('orders.stale', { h: STALE_HOURS }) }}
+                </p>
 
                 <div class="flex flex-col gap-1">
                     <span
@@ -139,6 +205,7 @@ const pickUp = (d) =>
                     v-if="d.status === 'ready'"
                     size="lg"
                     block
+                    :loading="busy === d.id"
                     @click="pickUp(d)"
                     >{{ t('courier.picked') }}</Btn
                 >
@@ -154,6 +221,13 @@ const pickUp = (d) =>
                     class="rounded-md bg-surface-2 py-2.5 text-center text-sm text-ink-2"
                 >
                     {{ t('courier.wait_kitchen') }}
+                </p>
+                <p
+                    v-if="cardErrors[d.id]"
+                    class="text-sm text-danger"
+                    role="alert"
+                >
+                    {{ cardErrors[d.id] }}
                 </p>
             </article>
             <p

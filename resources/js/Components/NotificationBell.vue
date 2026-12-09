@@ -60,6 +60,7 @@ watch(arrived, (item) => {
 // --- Список --------------------------------------------------------------------
 const open = ref(false);
 const root = ref(null);
+const bellBtn = ref(null);
 
 function title(item) {
     const d = item.data;
@@ -132,7 +133,10 @@ const outside = (e) => {
     if (open.value && !root.value?.contains(e.target)) open.value = false;
 };
 const escape = (e) => {
-    if (e.key === 'Escape') open.value = false;
+    if (e.key === 'Escape' && open.value) {
+        open.value = false;
+        bellBtn.value?.focus();
+    }
 };
 const visible = () => {
     if (document.visibilityState === 'visible')
@@ -161,6 +165,7 @@ onUnmounted(() => {
 <template>
     <div ref="root" class="relative">
         <button
+            ref="bellBtn"
             type="button"
             class="relative flex size-9 items-center justify-center rounded-md border border-line text-ink-2 hover:bg-surface-2"
             :aria-label="t('notifications.open', { n: state.unread })"

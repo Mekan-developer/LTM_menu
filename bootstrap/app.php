@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\EnsurePermission;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\LogoutBlockedUser;
 use App\Http\Middleware\SetApiLocale;
 use App\Http\Middleware\SetLocale;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -10,6 +11,8 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
 use Illuminate\Http\Request;
+use Inertia\Inertia;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -25,6 +28,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->trustProxies(at: '*');
 
         $middleware->web(append: [
+            LogoutBlockedUser::class,
             SetLocale::class,
             HandleInertiaRequests::class,
             AddLinkHeadersForPreloadedAssets::class,
@@ -55,5 +59,34 @@ return Application::configure(basePath: dirname(__DIR__))
             }
 
             return null;
+        });
+
+        // Страницы и переходы Inertia (не JSON и не API): ошибки показываем оформленной страницей,
+        // а не голым «404 Not Found». Устаревшая сессия и лимит запросов — сообщением на той же странице.
+        $exceptions->respond(function (Response $response, Throwable $e, Request $request) {
+            if ($request->is('api/*') || $request->expectsJson()) {
+                return $response;
+            }
+
+            $status = $response->getStatusCode();
+
+            if (in_array($status, [419, 429], true) && $request->header('X-Inertia')) {
+                return back()->with('error', __($status === 419 ? 'crm.errors.expired' : 'crm.errors.too_many'));
+            }
+
+            if (! in_array($status, [403, 404, 500, 503], true)) {
+                return $response;
+            }
+
+            // Для разработчика 500 и 503 остаются страницей с трассировкой.
+            if ($status >= 500 && config('app.debug')) {
+                return $response;
+            }
+
+            return Inertia::render('Error', [
+                'status' => $status,
+                // Гость пришёл по QR-коду или ссылке на заказ: ему подсказываем, что делать, а не «на главную».
+                'guest' => $request->is('t/*', 'o/*', 'r/*', 'book', 'delivery'),
+            ])->toResponse($request)->setStatusCode($status);
         });
     })->create();

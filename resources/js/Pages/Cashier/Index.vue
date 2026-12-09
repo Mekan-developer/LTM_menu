@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onUnmounted, ref, watch } from 'vue';
 import axios from 'axios';
-import { Link, router, useForm } from '@inertiajs/vue3';
+import { Link, router, useForm, usePage } from '@inertiajs/vue3';
 import AdminLayout from '@/Layouts/AdminLayout.vue';
 import Btn from '@/Components/Btn.vue';
 import Badge from '@/Components/Badge.vue';
@@ -10,13 +10,16 @@ import TextInput from '@/Components/TextInput.vue';
 import Modal from '@/Components/Modal.vue';
 import Icon from '@/Components/Icon.vue';
 import { useI18n } from '@/i18n';
-import { money, time, toMinor } from '@/utils/format';
+import { date, dateTime, money, time, toMinor } from '@/utils/format';
+import { STALE_HOURS, isStale } from '@/Components/Hall/hall';
 import { useRealtime } from '@/composables/useRealtime';
 import MoneyInput from '@/Components/MoneyInput.vue';
 
 const props = defineProps({
     queue: { type: Array, default: () => [] },
     selected: { type: Object, default: null },
+    // Выбранный счёт закрыли или оплатили на другой кассе.
+    selectedGone: { type: Boolean, default: false },
     summary: { type: Object, required: true },
     recent: { type: Array, default: () => [] },
     rules: { type: Object, required: true },
@@ -27,7 +30,15 @@ const { t, loc } = useI18n();
 
 useRealtime('cashier', 'cashier.changed', () =>
     router.reload({
-        only: ['queue', 'summary', 'recent', 'couriers'],
+        // Открытый счёт тоже: официант мог дозаказать, пока кассир его смотрит.
+        only: [
+            'queue',
+            'selected',
+            'selectedGone',
+            'summary',
+            'recent',
+            'couriers',
+        ],
         preserveScroll: true,
     }),
 );
@@ -77,6 +88,14 @@ watch(
         prefillGuest();
     },
 );
+// На узком экране счёт ниже очереди — после выбора прокручиваем к нему.
+// Ищем по id: переход создаёт страницу заново, ref старой страницы уже пуст.
+function revealBill() {
+    const el = document.getElementById('cashier-bill');
+    if (el && el.getBoundingClientRect().top > window.innerHeight * 0.6) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+}
 let lookupTimer = null;
 watch(
     () => form.guest_phone,
@@ -109,8 +128,10 @@ const discountAmount = computed(() =>
         (subtotal.value * (Number(form.discount_percent) || 0) + 50) / 100,
     ),
 );
-const total = computed(() =>
-    Math.max(0, subtotal.value - discountAmount.value),
+const total = computed(
+    () =>
+        Math.max(0, subtotal.value - discountAmount.value) +
+        (props.selected?.delivery_fee ?? 0),
 );
 const overLimit = computed(
     () =>
@@ -151,17 +172,43 @@ const mixedCard = computed(() =>
     Math.max(0, moneyDue.value - toMinor(form.cash_amount)),
 );
 
+// Сервер сверяет сумму с той, что видит кассир: счёт мог измениться в последний момент.
 const pay = () =>
-    form.post(route('cashier.pay', props.selected.id), {
-        preserveScroll: true,
-    });
+    form
+        .transform((data) => ({ ...data, expected_total: total.value }))
+        .post(route('cashier.pay', props.selected.id), {
+            preserveScroll: true,
+        });
 
 const methods = ['cash', 'card', 'mixed'];
-const lastPaid = computed(() => props.recent.find((p) => !p.cancelled_at));
+// Плашка «Оплачено» — именно для этой оплаты, а не для последней по времени
+// (её мог провести другой кассир).
+const page = usePage();
+const paidId = computed(
+    () =>
+        Number(new URLSearchParams(page.url.split('?')[1] ?? '').get('paid')) ||
+        null,
+);
+const lastPaid = computed(() =>
+    paidId.value
+        ? props.recent.find((p) => p.id === paidId.value && !p.cancelled_at)
+        : null,
+);
+const stale = (o) => o.status !== 'bill_requested' && isStale(o.opened_at);
+// Забытый счёт — с датой: «16:01» без даты выглядит как сегодняшний.
+const openedAt = (o, short = false) =>
+    isStale(o.opened_at)
+        ? (short ? date : dateTime)(o.opened_at)
+        : time(o.opened_at);
 
 // Отмена оплаты — с причиной.
 const cancelling = ref(null);
 const cancelForm = useForm({ reason: '' });
+function openCancel(p) {
+    cancelForm.reset();
+    cancelForm.clearErrors();
+    cancelling.value = p;
+}
 const cancelPayment = () =>
     cancelForm.post(route('cashier.cancel', cancelling.value.id), {
         preserveScroll: true,
@@ -177,14 +224,14 @@ const orderLabel = (o) =>
         ? t('cashier.pickup', { n: o.id })
         : `${t('tables.table')} ${o.table?.number ?? '—'}`;
 
-function receiveCash(c) {
-    if (!window.confirm(`${c.name}: ${money(c.amount, true)}?`)) return;
-    router.post(
-        route('cashier.courier-cash', c.id),
-        {},
-        { preserveScroll: true },
-    );
-}
+// Приём наличных у курьера — с подтверждением суммы.
+const receiving = ref(null);
+const receiveForm = useForm({});
+const receiveCash = () =>
+    receiveForm.post(route('cashier.courier-cash', receiving.value.id), {
+        preserveScroll: true,
+        onSuccess: () => (receiving.value = null),
+    });
 </script>
 
 <template>
@@ -208,6 +255,7 @@ function receiveCash(c) {
                     :key="o.id"
                     :href="route('cashier.index', { order: o.id })"
                     preserve-scroll
+                    @success="revealBill"
                     class="grid grid-cols-[1fr_auto] gap-x-2 gap-y-0.5 border-l-[3px] px-4 py-2.5"
                     :class="
                         selected?.id === o.id
@@ -221,19 +269,23 @@ function receiveCash(c) {
                     }}</span>
                     <span class="text-xs text-ink-2"
                         >{{ o.waiter?.name ?? '—' }} ·
-                        {{ time(o.opened_at) }}</span
+                        {{ openedAt(o, true) }}</span
                     >
                     <span
                         class="text-right font-mono text-[11px]"
                         :class="
                             o.status === 'bill_requested'
                                 ? 'text-accent'
-                                : 'text-ink-3'
+                                : stale(o)
+                                  ? 'font-semibold text-ochre-ink'
+                                  : 'text-ink-3'
                         "
                         >{{
                             o.status === 'bill_requested'
                                 ? t('cashier.bill_requested')
-                                : t('cashier.open')
+                                : stale(o)
+                                  ? t('orders.stale_short')
+                                  : t('cashier.open')
                         }}</span
                     >
                 </Link>
@@ -271,7 +323,7 @@ function receiveCash(c) {
                         <Btn
                             size="sm"
                             variant="secondary"
-                            @click="receiveCash(c)"
+                            @click="receiving = c"
                             >{{ t('cashier.receive_cash') }}</Btn
                         >
                     </div>
@@ -328,7 +380,10 @@ function receiveCash(c) {
             </aside>
 
             <!-- Счёт -->
-            <main class="flex min-w-0 flex-[999_1_420px] flex-col gap-4">
+            <div
+                id="cashier-bill"
+                class="flex min-w-0 flex-[999_1_420px] scroll-mt-4 flex-col gap-4"
+            >
                 <div
                     v-if="lastPaid && $page.url.includes('paid=')"
                     class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-ok bg-ok-soft px-4 py-3"
@@ -354,8 +409,7 @@ function receiveCash(c) {
                     <div class="flex flex-wrap items-end justify-between gap-3">
                         <div class="flex flex-col gap-0.5">
                             <span class="font-mono text-xs text-ink-3"
-                                >#{{ selected.id }} ·
-                                {{ time(selected.opened_at) }} ·
+                                >#{{ selected.id }} · {{ openedAt(selected) }} ·
                                 {{ selected.waiter?.name ?? '—' }}</span
                             >
                             <h2
@@ -380,6 +434,12 @@ function receiveCash(c) {
                         class="rounded-md border border-ochre bg-ochre-soft px-3 py-2 text-sm text-ochre-ink"
                     >
                         {{ t('cashier.unsent_warning', { n: unsent }) }}
+                    </p>
+                    <p
+                        v-if="isStale(selected.opened_at)"
+                        class="rounded-md border border-ochre bg-ochre-soft px-3 py-2 text-sm text-ochre-ink"
+                    >
+                        {{ t('orders.stale', { h: STALE_HOURS }) }}
                     </p>
 
                     <div
@@ -414,6 +474,12 @@ function receiveCash(c) {
                                 money(i.total)
                             }}</span>
                         </div>
+                        <p
+                            v-if="!billable.length && !unsent"
+                            class="border-t border-line px-4 py-4 text-sm text-ink-3"
+                        >
+                            {{ t('cashier.bill_empty') }}
+                        </p>
                         <div
                             class="flex flex-col gap-1.5 border-t-2 border-ink px-4 py-3.5"
                         >
@@ -468,7 +534,11 @@ function receiveCash(c) {
                     v-else
                     class="rounded-lg border border-dashed border-ink-3 bg-surface p-10 text-center text-sm text-ink-2"
                 >
-                    {{ t('cashier.pick_bill') }}
+                    {{
+                        selectedGone
+                            ? t('cashier.gone')
+                            : t('cashier.pick_bill')
+                    }}
                 </p>
 
                 <section
@@ -509,13 +579,13 @@ function receiveCash(c) {
                             v-else-if="rules.can_cancel"
                             variant="ghost"
                             size="sm"
-                            @click="cancelling = p"
+                            @click="openCancel(p)"
                             >{{ t('cashier.cancel') }}</Btn
                         >
                         <span v-else />
                     </div>
                 </section>
-            </main>
+            </div>
 
             <!-- Оплата -->
             <section
@@ -769,7 +839,11 @@ function receiveCash(c) {
                     >
                 </div>
 
-                <p v-if="form.errors.order" class="text-sm text-danger">
+                <p
+                    v-if="form.errors.order"
+                    class="text-sm text-danger"
+                    role="alert"
+                >
                     {{ form.errors.order }}
                 </p>
 
@@ -777,13 +851,15 @@ function receiveCash(c) {
                     class="mt-auto"
                     size="xxl"
                     block
-                    :disabled="!total || overLimit || unsent > 0"
+                    :disabled="
+                        !total || overLimit || bonusTooMuch || unsent > 0
+                    "
                     :loading="form.processing"
                     @click="pay"
                 >
                     {{ t('cashier.accept') }}
                     <span class="font-mono font-medium"
-                        >· {{ money(total, true) }}</span
+                        >· {{ money(moneyDue, true) }}</span
                     >
                 </Btn>
             </section>
@@ -800,7 +876,7 @@ function receiveCash(c) {
             <Field
                 :label="t('waiter.reason_ph')"
                 for="k-reason"
-                :error="cancelForm.errors.reason"
+                :error="cancelForm.errors.reason ?? cancelForm.errors.payment"
                 :hint="t('cashier.reason_min')"
                 ><TextInput
                     id="k-reason"
@@ -815,9 +891,34 @@ function receiveCash(c) {
                 <Btn
                     variant="danger"
                     :loading="cancelForm.processing"
+                    :disabled="cancelForm.reason.trim().length < 3"
                     @click="cancelPayment"
                     >{{ t('cashier.cancel') }}</Btn
                 >
+            </template>
+        </Modal>
+
+        <Modal
+            :show="receiving !== null"
+            :title="t('cashier.receive_title')"
+            @close="receiving = null"
+        >
+            <p v-if="receiving" class="text-sm">
+                {{
+                    t('cashier.receive_confirm', {
+                        name: receiving.name,
+                        sum: money(receiving.amount, true),
+                        n: receiving.orders,
+                    })
+                }}
+            </p>
+            <template #footer>
+                <Btn variant="ghost" @click="receiving = null">{{
+                    t('common.cancel')
+                }}</Btn>
+                <Btn :loading="receiveForm.processing" @click="receiveCash">{{
+                    t('cashier.receive_do')
+                }}</Btn>
             </template>
         </Modal>
     </AdminLayout>

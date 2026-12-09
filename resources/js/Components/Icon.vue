@@ -17,7 +17,16 @@ const paths = {
         '<circle cx="9" cy="9" r="2.5"/><path d="M9 1.5v2M9 14.5v2M1.5 9h2M14.5 9h2M3.7 3.7l1.4 1.4M12.9 12.9l1.4 1.4M3.7 14.3l1.4-1.4M12.9 5.1l1.4-1.4"/>',
     log: '<path d="M4 2h10v14H4z"/><path d="M7 6h4M7 9h4M7 12h2"/>',
     waiter: '<rect x="4" y="1.5" width="10" height="15" rx="2"/><path d="M8 13.5h2"/>',
-    kitchen: '<path d="M3 8h12v7H3z"/><path d="M5 8V5a4 4 0 0 1 8 0v3"/>',
+    // Кастрюля с крышкой (раньше рисовался замок).
+    kitchen:
+        '<path d="M3.5 8h11v4.5a3 3 0 0 1-3 3h-5a3 3 0 0 1-3-3z"/><path d="M2.5 6h13M1.5 10h2M14.5 10h2M7.5 6V4.5h3V6"/>',
+    book: '<path d="M9 4.5C7.5 3.4 5.4 3 2.5 3v11c2.9 0 5 .4 6.5 1.5 1.5-1.1 3.6-1.5 6.5-1.5V3c-2.9 0-5 .4-6.5 1.5z"/><path d="M9 4.5v11"/>',
+    calc: '<rect x="3.5" y="2" width="11" height="14" rx="1.5"/><path d="M6.5 5.5h5M6.5 9h0M9 9h0M11.5 9h0M6.5 12h0M9 12h0M11.5 12h0"/>',
+    basket: '<path d="M2 7.5h14l-1.5 8h-11z"/><path d="M5.5 7.5 8 2.5M12.5 7.5 10 2.5M6.5 10.5V13M9 10.5V13M11.5 10.5V13"/>',
+    box: '<path d="M2.5 5.5 9 2.5l6.5 3v7L9 15.5l-6.5-3z"/><path d="M2.5 5.5 9 8.5l6.5-3M9 8.5v7"/>',
+    clock: '<circle cx="9" cy="9" r="6.5"/><path d="M9 5.5V9l2.5 1.5"/>',
+    calendar_check:
+        '<rect x="2.5" y="3.5" width="13" height="12" rx="1.5"/><path d="M2.5 7.5h13M6 2v3M12 2v3M6.5 11.5l1.8 1.8 3.2-3.3"/>',
     cashier:
         '<rect x="2" y="4" width="14" height="10" rx="1"/><path d="M2 8h14"/>',
     logout: '<path d="M7 3H3v12h4"/><path d="M11 6l3 3-3 3M14 9H7"/>',
@@ -43,6 +52,9 @@ const paths = {
     chart: '<path d="M2.5 15.5h13"/><path d="M4.5 12.5V9M8 12.5V5M11.5 12.5V7.5M15 12.5V3.5"/>',
     search: '<circle cx="8" cy="8" r="5"/><path d="m12 12 3.5 3.5"/>',
     upload: '<path d="M9 12V3M5.5 6.5 9 3l3.5 3.5"/><path d="M3 11.5V15h12v-3.5"/>',
+    download:
+        '<path d="M9 3v9M5.5 8.5 9 12l3.5-3.5"/><path d="M3 11.5V15h12v-3.5"/>',
+    image: '<rect x="2.5" y="3" width="13" height="12" rx="1.5"/><circle cx="6.5" cy="7" r="1.3"/><path d="M15.5 12 11.5 8 4 15"/>',
     excel: '<path d="M4 2h7l3 3v11H4z"/><path d="M11 2v3h3"/><path d="M6.5 9l3 4M9.5 9l-3 4"/>',
     orders: '<path d="M4 2.5h10v13l-1.7-1.2-1.6 1.2L9 14.3l-1.7 1.2-1.6-1.2L4 15.5z"/><path d="M6.5 6h5M6.5 9h5M6.5 12h3"/>',
 };

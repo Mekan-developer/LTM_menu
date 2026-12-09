@@ -1,7 +1,14 @@
 <script setup>
 // Столбцы по дням, сложенные из двух частей (наличные + карта). Одна ось.
 import { computed, ref } from 'vue';
-import { SERIES, niceTicks, shortDate, useWidth } from './chart';
+import {
+    SERIES,
+    labelEvery,
+    niceTicks,
+    shortDate,
+    showLabel,
+    useWidth,
+} from './chart';
 
 const props = defineProps({
     // [{ date, a, b }]
@@ -59,7 +66,7 @@ const bars = computed(() =>
     }),
 );
 
-const every = computed(() => Math.max(1, Math.ceil(props.points.length / 10)));
+const every = computed(() => labelEvery(props.points.length, iwRef.value));
 const hover = ref(null);
 const hp = computed(() =>
     hover.value === null ? null : props.points[hover.value],
@@ -110,7 +117,7 @@ const hp = computed(() =>
                     </template>
                     <template v-for="(p, i) in points" :key="p.date">
                         <text
-                            v-if="i % every === 0 || i === points.length - 1"
+                            v-if="showLabel(i, points.length, every)"
                             :x="bx(i) + bw / 2"
                             :y="H - 8"
                             text-anchor="middle"
