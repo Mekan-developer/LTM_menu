@@ -85,6 +85,10 @@ class AppServiceProvider extends ServiceProvider
         // Любое право из App\Enums\Permission можно проверять через Gate / @can.
         Gate::before(fn (User $user, string $ability) => $user->hasPermission($ability) ? true : null);
 
+        // Вход сотрудников (пароль, PIN, отметка прихода): общий потолок на адрес поверх блокировки
+        // конкретной учётной записи — перебор PIN у разных сотрудников подряд упирается в него.
+        RateLimiter::for('staff-login', fn (Request $request) => Limit::perMinute(20)->by($request->ip()));
+
         // Гость с QR: не больше 10 заказов в минуту с одного адреса.
         RateLimiter::for('guest-orders', fn (Request $request) => Limit::perMinute(10)->by($request->ip()));
         // Правки заказа — отдельный счётчик на заказ: за общим Wi-Fi у всех гостей один адрес.

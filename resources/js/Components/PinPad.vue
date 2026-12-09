@@ -1,17 +1,22 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, onMounted, onUnmounted } from 'vue';
+import { useI18n } from '@/i18n';
 
 const model = defineModel({ type: String, default: '' });
 const props = defineProps({
     error: { type: String, default: null },
     length: { type: Number, default: 4 },
+    // Пока запрос идёт, кнопки не нажимаются: двойной тап не должен отправить PIN дважды.
+    disabled: { type: Boolean, default: false },
 });
 const emit = defineEmits(['complete']);
+const { t } = useI18n();
 
 const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'back', '0', 'ok'];
 const full = computed(() => model.value.length >= props.length);
 
 function press(key) {
+    if (props.disabled) return;
     if (key === 'back') {
         model.value = model.value.slice(0, -1);
     } else if (key === 'ok') {
@@ -23,6 +28,18 @@ function press(key) {
         if (next.length === props.length) emit('complete', next);
     }
 }
+
+// Планшет с клавиатурой или компьютер: цифры, Backspace и Enter работают как кнопки.
+function onKey(e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (/^[0-9]$/.test(e.key)) press(e.key);
+    else if (e.key === 'Backspace') press('back');
+    else if (e.key === 'Enter') press('ok');
+    else return;
+    e.preventDefault();
+}
+onMounted(() => window.addEventListener('keydown', onKey));
+onUnmounted(() => window.removeEventListener('keydown', onKey));
 </script>
 
 <template>
@@ -58,8 +75,13 @@ function press(key) {
                         : 'bg-surface hover:bg-surface-2'
                 "
                 :aria-label="
-                    key === 'back' ? 'Стереть' : key === 'ok' ? 'Войти' : key
+                    key === 'back'
+                        ? t('auth.pin_erase')
+                        : key === 'ok'
+                          ? t('auth.pin_enter')
+                          : key
                 "
+                :disabled="disabled"
                 @click="press(key)"
             >
                 <svg

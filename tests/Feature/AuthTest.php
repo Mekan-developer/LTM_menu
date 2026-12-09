@@ -56,3 +56,17 @@ it('системную роль удалить нельзя', function () {
         ->delete(route('roles.destroy', Role::where('slug', 'cashier')->first()))
         ->assertSessionHasErrors('role');
 });
+
+it('ограничивает число попыток входа и отметки с одного адреса, перебор разных сотрудников подряд тоже', function () {
+    $users = collect(range(1, 5))->map(fn () => staff(SystemRole::Waiter, ['pin' => '1234']));
+
+    // 20 попыток в минуту: у каждого сотрудника до своей блокировки (5) не доходит, но адрес общий.
+    foreach (range(1, 20) as $i) {
+        $this->post(route('pin.store'), ['user_id' => $users[$i % 5]->id, 'pin' => '0000']);
+    }
+
+    $this->post(route('pin.store'), ['user_id' => $users[0]->id, 'pin' => '1234'])->assertStatus(429);
+    $this->post(route('pin.clock'), ['user_id' => $users[0]->id, 'pin' => '1234'])->assertStatus(429);
+    $this->post(route('login.store'), ['login' => 'x', 'password' => 'y'])->assertStatus(429);
+    $this->assertGuest();
+});

@@ -64,10 +64,10 @@ Route::name('guest.')->group(function () {
 */
 Route::middleware('guest')->group(function () {
     Route::get('/login', [LoginController::class, 'create'])->name('login');
-    Route::post('/login', [LoginController::class, 'store'])->name('login.store');
+    Route::post('/login', [LoginController::class, 'store'])->middleware('throttle:staff-login')->name('login.store');
     Route::get('/pin', [PinLoginController::class, 'create'])->name('pin');
-    Route::post('/pin', [PinLoginController::class, 'store'])->name('pin.store');
-    Route::post('/pin/clock', [PinLoginController::class, 'clock'])->name('pin.clock');
+    Route::post('/pin', [PinLoginController::class, 'store'])->middleware('throttle:staff-login')->name('pin.store');
+    Route::post('/pin/clock', [PinLoginController::class, 'clock'])->middleware('throttle:staff-login')->name('pin.clock');
 });
 
 Route::middleware('auth')->group(function () {

@@ -34,6 +34,8 @@ const submit = () =>
                     v-model="form.login"
                     size="lg"
                     autocomplete="username"
+                    autocapitalize="none"
+                    spellcheck="false"
                     autofocus
                     :placeholder="t('auth.login_ph')"
                     maxlength="64"
